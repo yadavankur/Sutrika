@@ -1,0 +1,173 @@
+package app.sutrika.ui
+
+import android.content.Intent
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.unit.dp
+import app.sutrika.BuildConfig
+import app.sutrika.MainViewModel
+import app.sutrika.Plan
+import java.time.LocalDate
+
+const val GEMINI_PROMPT = """Estimate the food in this photo. Reply with JSON only, no other text: an array with one object per food, like
+[{"name": "Dal", "qty": 200, "unit": "g", "qty_note": "1 bowl", "kcal": 160, "protein_g": 9, "period": "evening", "source": "estimate"}]
+"unit" is g, ml or count. "period" is one of morning, brunch, midday, afternoon, evening, late_night. Judge portion sizes from the plate and cutlery."""
+
+@Composable
+fun SettingsScreen(vm: MainViewModel) {
+    val journal by vm.journal.collectAsState()
+    val plan = journal.plan
+    val ctx = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    fun toast(msg: String) = Toast.makeText(ctx, msg, Toast.LENGTH_LONG).show()
+
+    var name by remember(plan) { mutableStateOf(plan.name) }
+    var start by remember(plan) { mutableStateOf(plan.start) }
+    var length by remember(plan) { mutableStateOf(plan.days.toString()) }
+    var kMin by remember(plan) { mutableStateOf(plan.kcalMin.toString()) }
+    var kMax by remember(plan) { mutableStateOf(plan.kcalMax.toString()) }
+    var protein by remember(plan) { mutableStateOf(plan.proteinG.toString()) }
+    var floor by remember(plan) { mutableStateOf(plan.proteinFloorG.toString()) }
+    var walkKcal by remember(plan) { mutableStateOf(plan.walkKcalPerKm.toString()) }
+    var strengthKcal by remember(plan) { mutableStateOf(plan.strengthKcal.toString()) }
+    var strength by remember(plan) { mutableStateOf(plan.strength) }
+
+    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) {
+            runCatching {
+                ctx.contentResolver.openOutputStream(uri)?.use { it.write(vm.exportJson().toByteArray()) }
+            }.onSuccess { toast("Backup saved") }.onFailure { toast("Couldn't save: ${it.message}") }
+        }
+    }
+    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            val text = runCatching {
+                ctx.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+            }.getOrNull()
+            toast(if (text.isNullOrBlank()) "Couldn't read that file" else vm.importText(text, LocalDate.now()))
+        }
+    }
+
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text("Plan", style = MaterialTheme.typography.titleLarge)
+        OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(start, { start = it }, label = { Text("Start (YYYY-MM-DD)") }, singleLine = true,
+                modifier = Modifier.weight(2f))
+            NumField("Days", length, { length = it }, Modifier.weight(1f))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            NumField("kcal from", kMin, { kMin = it }, Modifier.weight(1f))
+            NumField("kcal to", kMax, { kMax = it }, Modifier.weight(1f))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            NumField("Protein g", protein, { protein = it }, Modifier.weight(1f))
+            NumField("Protein floor g", floor, { floor = it }, Modifier.weight(1f))
+        }
+        Text("Exercise adds to the day's budget:", style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            NumField("kcal per km walked", walkKcal, { walkKcal = it }, Modifier.weight(1f))
+            NumField("kcal per strength day", strengthKcal, { strengthKcal = it }, Modifier.weight(1f))
+        }
+        OutlinedTextField(strength, { strength = it }, label = { Text("Strength routine") },
+            modifier = Modifier.fillMaxWidth())
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = {
+                val startOk = runCatching { LocalDate.parse(start.trim()) }.isSuccess
+                if (!startOk) {
+                    toast("Start date should look like 2026-12-14")
+                } else {
+                vm.setPlan(
+                    Plan(
+                        name = name.trim().ifBlank { "Plan" },
+                        start = start.trim(),
+                        days = length.toIntOrNull()?.coerceAtLeast(1) ?: plan.days,
+                        kcalMin = kMin.toIntOrNull() ?: plan.kcalMin,
+                        kcalMax = kMax.toIntOrNull() ?: plan.kcalMax,
+                        proteinG = protein.toIntOrNull()?.coerceAtLeast(1) ?: plan.proteinG,
+                        proteinFloorG = floor.toIntOrNull() ?: plan.proteinFloorG,
+                        walkKcalPerKm = walkKcal.toIntOrNull() ?: plan.walkKcalPerKm,
+                        strengthKcal = strengthKcal.toIntOrNull() ?: plan.strengthKcal,
+                        strength = strength.trim(),
+                    )
+                )
+                toast("Plan saved")
+                }
+            }) { Text("Save plan") }
+            OutlinedButton(onClick = {
+                vm.setPlan(plan.copy(start = LocalDate.now().toString()))
+                toast("New plan starts today")
+            }) { Text("Restart from today") }
+        }
+
+        HorizontalDivider(Modifier.padding(vertical = 8.dp))
+
+        Text("Gemini", style = MaterialTheme.typography.titleLarge)
+        Text(
+            "Copy this prompt, send it to Gemini with a plate photo, then copy its reply and use Paste JSON on the Today screen.",
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        OutlinedButton(onClick = {
+            clipboard.setText(AnnotatedString(GEMINI_PROMPT))
+            toast("Prompt copied")
+        }) { Text("Copy Gemini prompt") }
+
+        HorizontalDivider(Modifier.padding(vertical = 8.dp))
+
+        Text("Backup", style = MaterialTheme.typography.titleLarge)
+        Text(
+            "Data is stored on this phone only. Imported days are merged in.",
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { exportLauncher.launch("sutrika-backup-${LocalDate.now()}.json") }) { Text("Save backup") }
+            OutlinedButton(onClick = {
+                val send = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TEXT, vm.exportJson())
+                }
+                ctx.startActivity(Intent.createChooser(send, "Share backup"))
+            }) { Text("Share") }
+        }
+        OutlinedButton(onClick = { importLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) }) {
+            Text("Import from file")
+        }
+
+        Text(
+            "Sutrika ${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 16.dp),
+        )
+    }
+}
