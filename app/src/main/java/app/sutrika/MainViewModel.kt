@@ -89,10 +89,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun pullNights() {
         viewModelScope.launch(Dispatchers.IO) {
-            val nights = app.sutrika.bridge.Bridge.readNights(getApplication<Application>())
-            if (nights.isEmpty()) return@launch
+            val ctx = getApplication<Application>()
+            val plan = _journal.value.plan
+            val found = app.sutrika.steps.Nights.pending(ctx).mapNotNull { d ->
+                app.sutrika.steps.Nights.result(ctx, plan, d)?.let { d to it }
+            }
             kotlinx.coroutines.withContext(Dispatchers.Main) {
-                nights.forEach { (d, n) -> updateDay(d) { it.copy(night = n) } }
+                found.forEach { (d, n) -> if (_journal.value.day(d).night != n) updateDay(d) { it.copy(night = n) } }
             }
         }
     }

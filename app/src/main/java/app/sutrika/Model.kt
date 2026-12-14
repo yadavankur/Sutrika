@@ -33,6 +33,8 @@ data class Plan(
     @SerialName("strength_kcal") val strengthKcal: Int = 150,
     @SerialName("eat_back_pct") val eatBackPct: Int = 100,
     @SerialName("sleep_hours") val sleepHours: Double = 7.5,
+    @SerialName("bed_weekday") val bedWeekday: String = "22:30",
+    @SerialName("bed_weekend") val bedWeekend: String = "23:30",
     val strength: String = "",
 )
 

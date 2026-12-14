@@ -70,8 +70,24 @@ class StepService : Service(), SensorEventListener {
     private var last = -1f
     private var boot = 0L
 
+    private val screen = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) {
+            when (i.action) {
+                Intent.ACTION_USER_PRESENT -> Nights.record(applicationContext, 'U')
+                Intent.ACTION_SCREEN_OFF -> Nights.record(applicationContext, 'O')
+            }
+        }
+    }
+
+    private fun inUse(): Boolean {
+        val pm = getSystemService(POWER_SERVICE) as android.os.PowerManager
+        val km = getSystemService(KEYGUARD_SERVICE) as android.app.KeyguardManager
+        return pm.isInteractive && !km.isKeyguardLocked
+    }
+
     private val tick = object : Runnable {
         override fun run() {
+            if (inUse()) Nights.record(applicationContext, 'T')
             flush()
             refresh()
             handler.postDelayed(this, 60_000)
@@ -101,6 +117,12 @@ class StepService : Service(), SensorEventListener {
             else -> -1f
         }
         sm.registerListener(this, sensor, SensorManager.SENSOR_DELAY_NORMAL, 60_000_000)
+        val filter = android.content.IntentFilter().apply {
+            addAction(Intent.ACTION_USER_PRESENT)
+            addAction(Intent.ACTION_SCREEN_OFF)
+        }
+        ContextCompat.registerReceiver(this, screen, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        Nights.record(applicationContext, if (inUse()) 'T' else 'O')
         handler.post(tick)
     }
 
@@ -108,6 +130,7 @@ class StepService : Service(), SensorEventListener {
 
     override fun onDestroy() {
         handler.removeCallbacks(tick)
+        runCatching { unregisterReceiver(screen) }
         (getSystemService(SENSOR_SERVICE) as SensorManager).unregisterListener(this)
         flush()
         super.onDestroy()

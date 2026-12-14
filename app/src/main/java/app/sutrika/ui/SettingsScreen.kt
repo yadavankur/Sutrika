@@ -77,6 +77,8 @@ fun SettingsScreen(vm: MainViewModel, section: String) {
     var strength by remember(plan) { mutableStateOf(plan.strength) }
     var eatBack by remember(plan) { mutableStateOf(plan.eatBackPct.toString()) }
     var sleepH by remember(plan) { mutableStateOf(plan.sleepHours.fmt()) }
+    var bedWd by remember(plan) { mutableStateOf(plan.bedWeekday) }
+    var bedWe by remember(plan) { mutableStateOf(plan.bedWeekend) }
     var importPlan by remember { mutableStateOf<ImportPlan?>(null) }
     var stepsOn by remember { mutableStateOf(StepPrefs.enabled(ctx)) }
     val treeLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
@@ -167,14 +169,21 @@ fun SettingsScreen(vm: MainViewModel, section: String) {
             NumField("Eat back % of exercise", eatBack, { eatBack = it }, Modifier.weight(1f))
             NumField("Sleep target h", sleepH, { sleepH = it }, Modifier.weight(1f))
         }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(bedWd, { bedWd = it }, label = { Text("Bedtime Sun–Thu") }, singleLine = true, modifier = Modifier.weight(1f))
+            OutlinedTextField(bedWe, { bedWe = it }, label = { Text("Bedtime Fri–Sat") }, singleLine = true, modifier = Modifier.weight(1f))
+        }
         OutlinedTextField(strength, { strength = it }, label = { Text("Strength routine") },
             modifier = Modifier.fillMaxWidth())
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = {
                 val startOk = runCatching { LocalDate.parse(start.trim()) }.isSuccess
+                val bedOk = runCatching { java.time.LocalTime.parse(bedWd.trim()); java.time.LocalTime.parse(bedWe.trim()) }.isSuccess
                 if (!startOk) {
                     toast("Start date should look like 2026-12-14")
+                } else if (!bedOk) {
+                    toast("Bedtimes should look like 22:30")
                 } else {
                 vm.setPlan(
                     plan.copy(
@@ -190,6 +199,8 @@ fun SettingsScreen(vm: MainViewModel, section: String) {
                         strength = strength.trim(),
                         eatBackPct = eatBack.toIntOrNull()?.coerceIn(0, 100) ?: plan.eatBackPct,
                         sleepHours = sleepH.toNum() ?: plan.sleepHours,
+                        bedWeekday = bedWd.trim(),
+                        bedWeekend = bedWe.trim(),
                     )
                 )
                 toast("Plan saved")
@@ -262,7 +273,7 @@ fun SettingsScreen(vm: MainViewModel, section: String) {
             val label = Bridge.folderLabel(ctx)
             Text(
                 "Pick a folder in your phone storage, for example a new folder called Sutrika. " +
-                    "Sutrika keeps outbox/today.json there up to date, and reads night results the daemon drops into inbox/.",
+                    "Sutrika keeps outbox/today.json there up to date for the nag daemon. Phone-down nights are tracked by the app itself.",
                 style = MaterialTheme.typography.bodyMedium,
             )
             Text(
@@ -279,12 +290,12 @@ fun SettingsScreen(vm: MainViewModel, section: String) {
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             val nights = journal.days.count { it.night != null }
-            Text("Night results received: $nights", style = MaterialTheme.typography.bodySmall,
+            Text("Nights tracked: $nights", style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = { treeLauncher.launch(null) }) { Text(if (label == null) "Choose folder" else "Change folder") }
                 if (label != null) OutlinedButton(onClick = {
-                    vm.syncBridge(); Bridge.resetInbox(ctx); vm.pullNights(); toast("Synced")
+                    vm.syncBridge(); toast("Synced")
                 }) { Text("Sync now") }
             }
         }
