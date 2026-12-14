@@ -9,7 +9,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import app.sutrika.health.Health
+import app.sutrika.health.StepRec
 import app.sutrika.steps.StepsInfo
+import app.sutrika.steps.weekStart
 import java.io.File
 import java.time.LocalDate
 
@@ -36,7 +39,40 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun stepsInfo(date: LocalDate): StepsInfo = app.sutrika.steps.stepsInfo(getApplication<Application>(), date)
+    val watch = MutableStateFlow<Map<LocalDate, List<StepRec>>>(emptyMap())
+    val watchConnected = MutableStateFlow(false)
+
+    fun stepsInfo(date: LocalDate): StepsInfo =
+        app.sutrika.steps.stepsInfo(getApplication<Application>(), date, watch.value)
+
+    fun refreshWatch(date: LocalDate) {
+        viewModelScope.launch {
+            val ctx = getApplication<Application>()
+            val ok = runCatching { Health.granted(ctx) }.getOrDefault(false)
+            watchConnected.value = ok
+            if (!ok) return@launch
+            val from = weekStart(date)
+            val origin = Health.watchOrigin(ctx)
+            val recs = runCatching { Health.steps(ctx, from, date) }.getOrNull() ?: return@launch
+            val mine = recs.filter { it.origin == origin }
+            val zone = java.time.ZoneId.systemDefault()
+            val map = watch.value.toMutableMap()
+            var d = from
+            while (!d.isAfter(date)) {
+                val s = d.atStartOfDay(zone).toInstant()
+                val e = d.plusDays(1).atStartOfDay(zone).toInstant()
+                map[d] = mine.filter { it.end.isAfter(s) && it.start.isBefore(e) }
+                d = d.plusDays(1)
+            }
+            watch.value = map
+        }
+    }
+
+    suspend fun watchRecordsToday(): List<StepRec> {
+        val ctx = getApplication<Application>()
+        if (!Health.granted(ctx)) return emptyList()
+        return Health.steps(ctx, LocalDate.now(), LocalDate.now())
+    }
 
     private fun update(f: (Journal) -> Journal) {
         val next = f(_journal.value)

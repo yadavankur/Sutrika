@@ -33,6 +33,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -86,7 +87,9 @@ fun TodayScreen(vm: MainViewModel) {
     var pasting by remember { mutableStateOf(false) }
     var importPlan by remember { mutableStateOf<ImportPlan?>(null) }
     val tick by vm.tick.collectAsState()
-    val steps = remember(date, tick, journal) { vm.stepsInfo(date) }
+    val watch by vm.watch.collectAsState()
+    LaunchedEffect(date, tick) { vm.refreshWatch(date) }
+    val steps = remember(date, tick, journal, watch) { vm.stepsInfo(date) }
     var editingStats by remember { mutableStateOf(false) }
 
     Box(Modifier.fillMaxSize()) {
@@ -391,6 +394,12 @@ private fun StepsCard(
                 color = if (info.walked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                 style = MaterialTheme.typography.bodyMedium,
             )
+            if (info.watchSteps > 0) {
+                Text(
+                    "Phone ${info.phoneSteps.grouped()} · watch ${info.watchSteps.grouped()} · watch used for ${info.watchHours} h",
+                    style = MaterialTheme.typography.bodySmall, color = muted,
+                )
+            }
             Text(
                 "Week: ${info.weekDays}/$WEEK_GOAL walk days · level ${info.levelIndex + 1} of ${LEVELS.size} (${info.levelMin} min)",
                 style = MaterialTheme.typography.bodySmall, color = muted,

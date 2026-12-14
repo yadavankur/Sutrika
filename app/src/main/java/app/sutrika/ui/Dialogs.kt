@@ -321,3 +321,53 @@ fun ImportPreviewDialog(plan: ImportPlan, onConfirm: (Set<String>) -> Unit, onDi
         }
     }
 }
+
+@Composable
+fun HealthCheckDialog(
+    recs: List<app.sutrika.health.StepRec>,
+    current: String,
+    onPick: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val fmt = DateTimeFormatter.ofPattern("HH:mm")
+    val zone = java.time.ZoneId.systemDefault()
+    var picked by remember { mutableStateOf(current) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Health Connect today") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (recs.isEmpty()) Text("No step records today.")
+                recs.groupBy { it.origin }.forEach { (origin, list) ->
+                    val mins = list.map { java.time.Duration.between(it.start, it.end).toMinutes() }.sorted()
+                    Row(
+                        Modifier.fillMaxWidth().clickable { picked = origin; onPick(origin) },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        androidx.compose.material3.RadioButton(selected = picked == origin, onClick = { picked = origin; onPick(origin) })
+                        Column(Modifier.weight(1f)) {
+                            Text(origin, style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                "${list.sumOf { it.count }} steps · ${list.size} records · typical ${mins[mins.size / 2]} min each",
+                                style = MaterialTheme.typography.bodySmall, color = muted,
+                            )
+                        }
+                    }
+                }
+                if (recs.isNotEmpty()) {
+                    HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                    Text("Latest records", style = MaterialTheme.typography.labelMedium, color = muted)
+                    recs.sortedByDescending { it.start }.take(30).forEach {
+                        Text(
+                            "${it.start.atZone(zone).format(fmt)}–${it.end.atZone(zone).format(fmt)}  ${it.count}  ${it.origin.substringAfterLast('.')}",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+                Text("Tap a source to use it as the watch.", style = MaterialTheme.typography.labelSmall, color = muted)
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
+    )
+}

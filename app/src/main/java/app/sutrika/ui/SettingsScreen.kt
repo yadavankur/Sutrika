@@ -32,6 +32,12 @@ import androidx.compose.ui.unit.dp
 import app.sutrika.BuildConfig
 import app.sutrika.MainViewModel
 import app.sutrika.ImportPlan
+import app.sutrika.health.Health
+import app.sutrika.health.StepRec
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.health.connect.client.PermissionController
+import kotlinx.coroutines.launch
 import app.sutrika.steps.StepPrefs
 import app.sutrika.steps.StepStore
 import app.sutrika.steps.hasStepPermission
@@ -69,6 +75,14 @@ fun SettingsScreen(vm: MainViewModel) {
     var eatBack by remember(plan) { mutableStateOf(plan.eatBackPct.toString()) }
     var importPlan by remember { mutableStateOf<ImportPlan?>(null) }
     var stepsOn by remember { mutableStateOf(StepPrefs.enabled(ctx)) }
+    val scope = rememberCoroutineScope()
+    var hcConnected by remember { mutableStateOf(false) }
+    var hcCheck by remember { mutableStateOf<List<StepRec>?>(null) }
+    LaunchedEffect(Unit) { hcConnected = runCatching { Health.granted(ctx) }.getOrDefault(false) }
+    val hcLauncher = rememberLauncherForActivityResult(PermissionController.createRequestPermissionResultContract()) { got ->
+        hcConnected = got.containsAll(Health.PERMS)
+        toast(if (hcConnected) "Health Connect connected" else "Steps permission not granted")
+    }
 
     val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         if (hasStepPermission(ctx)) {
@@ -206,6 +220,30 @@ fun SettingsScreen(vm: MainViewModel) {
 
         HorizontalDivider(Modifier.padding(vertical = 8.dp))
 
+        Text("Watch steps", style = MaterialTheme.typography.titleLarge)
+        Text(
+            if (!Health.available(ctx)) "Health Connect isn't available on this phone."
+            else if (hcConnected) "Connected. Watch source: ${Health.watchOrigin(ctx)}"
+            else "Reads your watch's steps from Health Connect and merges them with the phone's, hour by hour.",
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (Health.available(ctx) && !hcConnected) {
+                Button(onClick = { hcLauncher.launch(Health.PERMS) }) { Text("Connect") }
+            }
+            if (hcConnected) {
+                OutlinedButton(onClick = {
+                    scope.launch {
+                        hcCheck = runCatching { vm.watchRecordsToday() }.getOrElse {
+                            toast("Couldn't read Health Connect: ${it.message}"); null
+                        }
+                    }
+                }) { Text("Check today's data") }
+            }
+        }
+
+        HorizontalDivider(Modifier.padding(vertical = 8.dp))
+
         Text("Gemini", style = MaterialTheme.typography.titleLarge)
         Text(
             "Copy this prompt, send it to Gemini with a plate photo, then copy its reply and use Paste JSON on the Today screen.",
@@ -250,6 +288,14 @@ fun SettingsScreen(vm: MainViewModel) {
             plan = p,
             onConfirm = { sel -> toast(vm.applyImport(p, sel)); importPlan = null },
             onDismiss = { importPlan = null },
+        )
+    }
+    hcCheck?.let { recs ->
+        HealthCheckDialog(
+            recs = recs,
+            current = Health.watchOrigin(ctx),
+            onPick = { Health.setWatchOrigin(ctx, it); toast("Watch source set") },
+            onDismiss = { hcCheck = null },
         )
     }
 }

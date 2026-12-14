@@ -1,6 +1,9 @@
 package app.sutrika.steps
 
 import android.content.Context
+import app.sutrika.health.MergedDay
+import app.sutrika.health.StepRec
+import app.sutrika.health.mergeDay
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.temporal.TemporalAdjusters
@@ -19,6 +22,9 @@ data class StepsInfo(
     val walked: Boolean,
     val weekDays: Int,
     val hasData: Boolean,
+    val phoneSteps: Int = 0,
+    val watchSteps: Int = 0,
+    val watchHours: Int = 0,
 ) {
     val levelMin: Int get() = LEVELS[levelIndex]
     val walkKm: Double get() = Math.round(day.bestSteps * STRIDE_M / 100.0) / 10.0
@@ -71,14 +77,17 @@ fun levelIndex(ctx: Context, date: LocalDate): Int {
     return idx
 }
 
-fun stepsInfo(ctx: Context, date: LocalDate): StepsInfo {
-    val a = StepStore.read(ctx, date)
-    val d = analyse(a)
+fun mergedDay(ctx: Context, date: LocalDate, watch: Map<LocalDate, List<StepRec>>): MergedDay =
+    mergeDay(StepStore.read(ctx, date), watch[date].orEmpty(), date)
+
+fun stepsInfo(ctx: Context, date: LocalDate, watch: Map<LocalDate, List<StepRec>> = emptyMap()): StepsInfo {
+    val m = mergedDay(ctx, date, watch)
+    val d = analyse(m.minutes).copy(steps = m.steps)
     val idx = levelIndex(ctx, date)
     val lvl = LEVELS[idx]
     val ws = weekStart(date)
     val days = (0..6).map { ws.plusDays(it.toLong()) }
         .filter { !it.isAfter(date) }
-        .count { it == date && d.bestSteadyMin >= lvl || it != date && analyse(StepStore.read(ctx, it)).bestSteadyMin >= lvl }
-    return StepsInfo(d, idx, d.bestSteadyMin >= lvl, days, a.any { it > 0 })
+        .count { it == date && d.bestSteadyMin >= lvl || it != date && analyse(mergedDay(ctx, it, watch).minutes).bestSteadyMin >= lvl }
+    return StepsInfo(d, idx, d.bestSteadyMin >= lvl, days, m.steps > 0, m.phoneSteps, m.watchSteps, m.watchHours)
 }
