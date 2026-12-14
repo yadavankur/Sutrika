@@ -9,7 +9,7 @@ val keystorePath: String? = System.getenv("SUTRIKA_KEYSTORE")
 
 android {
     namespace = "app.sutrika"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "app.sutrika"
