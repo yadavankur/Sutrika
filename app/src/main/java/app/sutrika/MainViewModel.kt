@@ -41,12 +41,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setPlan(plan: Plan) = update { it.copy(plan = plan) }
 
-    fun importText(raw: String, date: LocalDate): String = try {
-        val result = Importer.apply(_journal.value, raw, date, periodForNow())
+    fun planImport(raw: String, date: LocalDate): Pair<ImportPlan?, String?> = try {
+        Importer.plan(_journal.value, raw, date, periodForNow()) to null
+    } catch (e: Exception) {
+        null to "Couldn't read that: ${e.message ?: "unknown error"}"
+    }
+
+    fun applyImport(plan: ImportPlan, selected: Set<String>): String = try {
+        val result = Importer.apply(_journal.value, plan, selected)
         update { result.journal }
         result.message
     } catch (e: Exception) {
-        "Couldn't read that: ${e.message ?: "unknown error"}"
+        e.message ?: "Import failed"
     }
 
     fun exportJson(): String = SutrikaJson.encodeToString(Journal.serializer(), _journal.value)

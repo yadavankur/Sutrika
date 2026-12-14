@@ -31,7 +31,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import app.sutrika.BuildConfig
 import app.sutrika.MainViewModel
-import app.sutrika.Plan
+import app.sutrika.ImportPlan
 import java.time.LocalDate
 
 const val GEMINI_PROMPT = """Estimate the food in this photo. Reply with JSON only, no other text: an array with one object per food, like
@@ -56,6 +56,8 @@ fun SettingsScreen(vm: MainViewModel) {
     var walkKcal by remember(plan) { mutableStateOf(plan.walkKcalPerKm.toString()) }
     var strengthKcal by remember(plan) { mutableStateOf(plan.strengthKcal.toString()) }
     var strength by remember(plan) { mutableStateOf(plan.strength) }
+    var eatBack by remember(plan) { mutableStateOf(plan.eatBackPct.toString()) }
+    var importPlan by remember { mutableStateOf<ImportPlan?>(null) }
 
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri != null) {
@@ -69,7 +71,11 @@ fun SettingsScreen(vm: MainViewModel) {
             val text = runCatching {
                 ctx.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
             }.getOrNull()
-            toast(if (text.isNullOrBlank()) "Couldn't read that file" else vm.importText(text, LocalDate.now()))
+            if (text.isNullOrBlank()) toast("Couldn't read that file") else {
+                val (p, err) = vm.planImport(text, LocalDate.now())
+                if (err != null) toast(err)
+                importPlan = p
+            }
         }
     }
 
@@ -98,6 +104,7 @@ fun SettingsScreen(vm: MainViewModel) {
             NumField("kcal per km walked", walkKcal, { walkKcal = it }, Modifier.weight(1f))
             NumField("kcal per strength day", strengthKcal, { strengthKcal = it }, Modifier.weight(1f))
         }
+        NumField("Eat back % of exercise", eatBack, { eatBack = it }, Modifier.fillMaxWidth())
         OutlinedTextField(strength, { strength = it }, label = { Text("Strength routine") },
             modifier = Modifier.fillMaxWidth())
 
@@ -108,7 +115,7 @@ fun SettingsScreen(vm: MainViewModel) {
                     toast("Start date should look like 2026-12-14")
                 } else {
                 vm.setPlan(
-                    Plan(
+                    plan.copy(
                         name = name.trim().ifBlank { "Plan" },
                         start = start.trim(),
                         days = length.toIntOrNull()?.coerceAtLeast(1) ?: plan.days,
@@ -119,6 +126,7 @@ fun SettingsScreen(vm: MainViewModel) {
                         walkKcalPerKm = walkKcal.toIntOrNull() ?: plan.walkKcalPerKm,
                         strengthKcal = strengthKcal.toIntOrNull() ?: plan.strengthKcal,
                         strength = strength.trim(),
+                        eatBackPct = eatBack.toIntOrNull()?.coerceIn(0, 100) ?: plan.eatBackPct,
                     )
                 )
                 toast("Plan saved")
@@ -168,6 +176,14 @@ fun SettingsScreen(vm: MainViewModel) {
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = 16.dp),
+        )
+    }
+
+    importPlan?.let { p ->
+        ImportPreviewDialog(
+            plan = p,
+            onConfirm = { sel -> toast(vm.applyImport(p, sel)); importPlan = null },
+            onDismiss = { importPlan = null },
         )
     }
 }

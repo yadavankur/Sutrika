@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -17,6 +18,9 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SuggestionChip
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -28,8 +32,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import androidx.compose.ui.unit.dp
 import app.sutrika.Day
+import app.sutrika.ImportPlan
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import kotlin.math.roundToInt
 import app.sutrika.Item
 import app.sutrika.PERIODS
 import app.sutrika.Sleep
@@ -53,6 +65,7 @@ fun NumField(label: String, value: String, onChange: (String) -> Unit, modifier:
 fun ItemDialog(
     initial: Item,
     isNew: Boolean,
+    suggestions: List<Item> = emptyList(),
     onSave: (Item) -> Unit,
     onDelete: () -> Unit,
     onDismiss: () -> Unit,
@@ -75,6 +88,29 @@ fun ItemDialog(
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(name, { name = it }, label = { Text("What") }, singleLine = true,
                     modifier = Modifier.fillMaxWidth())
+                if (isNew && suggestions.isNotEmpty()) {
+                    val q = name.trim().lowercase()
+                    val shown = suggestions.filter { q.isEmpty() || it.name.lowercase().contains(q) }.take(8)
+                    if (shown.isNotEmpty()) {
+                        Text("Recent", style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            shown.forEach { s ->
+                                SuggestionChip(
+                                    onClick = {
+                                        name = s.name
+                                        kcal = s.kcal?.fmt() ?: ""
+                                        protein = s.proteinG?.fmt() ?: ""
+                                        qty = s.qty?.fmt() ?: ""
+                                        unit = s.unit ?: ""
+                                        note = s.qtyNote ?: ""
+                                    },
+                                    label = { Text(s.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                )
+                            }
+                        }
+                    }
+                }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     periods.forEach { p ->
                         FilterChip(selected = period == p, onClick = { period = p }, label = { Text(periodLabel(p)) })
@@ -193,4 +229,95 @@ fun StatsDialog(day: Day, onSave: (Day) -> Unit, onDismiss: () -> Unit) {
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
+}
+
+private fun looksOff(item: Item): Boolean {
+    val k = item.kcal ?: return false
+    val p = item.proteinG ?: 0.0
+    return k > 1500 || k < 0 || p < 0 || p * 4 > k * 1.05
+}
+
+@Composable
+fun ImportPreviewDialog(plan: ImportPlan, onConfirm: (Set<String>) -> Unit, onDismiss: () -> Unit) {
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    when (plan) {
+        is ImportPlan.Items -> {
+            var selected by remember(plan) {
+                mutableStateOf(plan.items.map { it.id }.filter { it !in plan.duplicateIds }.toSet())
+            }
+            val chosen = plan.items.filter { it.id in selected }
+            val label = if (plan.date == LocalDate.now()) "today" else plan.date.format(DateTimeFormatter.ofPattern("EEE d MMM"))
+            AlertDialog(
+                onDismissRequest = onDismiss,
+                title = { Text("Add to $label") },
+                text = {
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                        plan.items.forEach { item ->
+                            val on = item.id in selected
+                            val flags = listOfNotNull(
+                                if (item.id in plan.duplicateIds) "already logged" else null,
+                                if (looksOff(item)) "check numbers" else null,
+                            )
+                            Row(
+                                Modifier.fillMaxWidth().clickable {
+                                    selected = if (on) selected - item.id else selected + item.id
+                                },
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Checkbox(checked = on, onCheckedChange = {
+                                    selected = if (on) selected - item.id else selected + item.id
+                                })
+                                Column(Modifier.weight(1f)) {
+                                    Text(item.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    val detail = listOfNotNull(
+                                        periodLabel(item.period),
+                                        item.qty?.let { q -> "${q.fmt()}${item.unit?.let { " $it" } ?: ""}" },
+                                    ).joinToString(" · ")
+                                    Text(detail, style = MaterialTheme.typography.bodySmall, color = muted)
+                                    if (flags.isNotEmpty()) {
+                                        Text(flags.joinToString(" · "), style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.error)
+                                    }
+                                }
+                                Spacer(Modifier.width(8.dp))
+                                Column(horizontalAlignment = Alignment.End) {
+                                    Text(item.kcal?.let { "${it.roundToInt()} kcal" } ?: "? kcal",
+                                        style = MaterialTheme.typography.bodyMedium)
+                                    item.proteinG?.let {
+                                        Text("${it.fmt()} g", style = MaterialTheme.typography.bodySmall, color = muted)
+                                    }
+                                }
+                            }
+                        }
+                        HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                        Text(
+                            "${chosen.size} selected · ${chosen.sumOf { it.kcal ?: 0.0 }.roundToInt()} kcal · " +
+                                "${chosen.sumOf { it.proteinG ?: 0.0 }.roundToInt()} g protein",
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                },
+                confirmButton = {
+                    TextButton(enabled = selected.isNotEmpty(), onClick = { onConfirm(selected) }) { Text("Add") }
+                },
+                dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+            )
+        }
+        is ImportPlan.Log -> {
+            val dates = plan.days.map { it.date }.sorted()
+            val items = plan.days.sumOf { it.items.size }
+            val lines = listOfNotNull(
+                "${plan.days.size} day${if (plan.days.size == 1) "" else "s"}, ${dates.first()} to ${dates.last()}, $items food items.",
+                if (plan.replaced > 0) "${plan.replaced} day${if (plan.replaced == 1) "" else "s"} you already have will be replaced." else null,
+                if (plan.plan != null) "The file's plan and targets will be used." else null,
+            )
+            AlertDialog(
+                onDismissRequest = onDismiss,
+                title = { Text("Import log") },
+                text = { Text(lines.joinToString("\n\n")) },
+                confirmButton = { TextButton(onClick = { onConfirm(emptySet()) }) { Text("Import") } },
+                dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+            )
+        }
+    }
 }

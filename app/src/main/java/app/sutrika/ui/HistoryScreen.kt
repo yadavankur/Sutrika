@@ -35,6 +35,8 @@ import app.sutrika.eatenProtein
 import app.sutrika.fmt
 import app.sutrika.grouped
 import app.sutrika.hasData
+import app.sutrika.WeekStats
+import app.sutrika.weeks
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
@@ -56,6 +58,8 @@ fun HistoryScreen(vm: MainViewModel, onOpenDay: () -> Unit) {
     ) {
         item { Text("History", style = MaterialTheme.typography.headlineSmall) }
         if (weights.size >= 2) item { WeightChart(weights) }
+        val weeks = journal.weeks()
+        if (weeks.isNotEmpty()) item { WeeksCard(weeks.take(8), plan.proteinFloorG) }
         if (days.isEmpty()) {
             item { Text("No days logged yet.", color = muted) }
         }
@@ -103,6 +107,7 @@ private fun WeightChart(weights: List<Day>) {
     val hi = values.max()
     val range = (hi - lo).takeIf { it > 0 } ?: 1.0
     val line = MaterialTheme.colorScheme.primary
+    val avgLine = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.7f)
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val first = LocalDate.parse(weights.first().date)
     val last = LocalDate.parse(weights.last().date)
@@ -128,6 +133,19 @@ private fun WeightChart(weights: List<Day>) {
                     moveTo(points.first().x, points.first().y)
                     points.drop(1).forEach { lineTo(it.x, it.y) }
                 }
+                if (weights.size >= 3) {
+                    val avgPath = Path()
+                    weights.forEachIndexed { i, d ->
+                        val day = LocalDate.parse(d.date)
+                        val window = weights.filter {
+                            val t = LocalDate.parse(it.date)
+                            !t.isAfter(day) && t.isAfter(day.minusDays(7))
+                        }.mapNotNull { it.weightKg }
+                        val y = size.height - ((window.average() - lo) / range).toFloat() * size.height
+                        if (i == 0) avgPath.moveTo(points[i].x, y) else avgPath.lineTo(points[i].x, y)
+                    }
+                    drawPath(avgPath, avgLine, style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round))
+                }
                 drawPath(path, line, style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round))
                 points.forEach { drawCircle(line, radius = 3.dp.toPx(), center = it) }
             }
@@ -138,6 +156,43 @@ private fun WeightChart(weights: List<Day>) {
                     modifier = Modifier.weight(1f))
                 Text(last.format(SHORT_FORMAT), style = MaterialTheme.typography.labelSmall, color = muted)
             }
+        }
+    }
+}
+
+@Composable
+private fun WeeksCard(weeks: List<WeekStats>, floor: Int) {
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Weeks", style = MaterialTheme.typography.titleSmall)
+            weeks.forEachIndexed { i, w ->
+                val prev = weeks.getOrNull(i + 1)
+                Column {
+                    Row {
+                        Text("Week of ${w.start.format(SHORT_FORMAT)}", style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.weight(1f))
+                        if (w.foodDays > 0) {
+                            Text("${w.avgKcal.roundToInt().grouped()} kcal · ${w.avgProtein.roundToInt()} g",
+                                style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                    val bits = listOfNotNull(
+                        if (w.foodDays > 0) "${w.foodDays} day${if (w.foodDays == 1) "" else "s"} logged" else null,
+                        if (w.foodDays > 0) "floor ${w.floorDays}/${w.foodDays}" else null,
+                        if (w.strengthDays > 0) "strength ${w.strengthDays}" else null,
+                        if (w.walkKm > 0) "walk ${w.walkKm.fmt()} km" else null,
+                        w.avgSleep?.let { "sleep ${it.fmt()} h" },
+                        w.weight?.let { kg ->
+                            val d = prev?.weight?.let { kg - it }
+                            "${kg.fmt()} kg" + (d?.let { " (${if (it > 0) "+" else ""}${it.fmt()})" } ?: "")
+                        },
+                    )
+                    Text(bits.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = muted)
+                }
+            }
+            Text("Averages are per logged day. Floor = days at ${floor} g protein or more.",
+                style = MaterialTheme.typography.labelSmall, color = muted)
         }
     }
 }

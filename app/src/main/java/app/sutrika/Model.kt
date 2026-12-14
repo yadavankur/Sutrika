@@ -3,9 +3,11 @@ package app.sutrika
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.temporal.ChronoUnit
+import java.time.temporal.TemporalAdjusters
 import java.util.UUID
 import kotlin.math.max
 
@@ -29,6 +31,7 @@ data class Plan(
     @SerialName("protein_floor_g") val proteinFloorG: Int = 100,
     @SerialName("walk_kcal_per_km") val walkKcalPerKm: Int = 50,
     @SerialName("strength_kcal") val strengthKcal: Int = 150,
+    @SerialName("eat_back_pct") val eatBackPct: Int = 100,
     val strength: String = "",
 )
 
@@ -123,8 +126,10 @@ fun Day.hasData(): Boolean =
     items.isNotEmpty() || exercise.strength == true || (exercise.walkKm ?: 0.0) > 0 ||
         sleep != null || weightKg != null || !notes.isNullOrBlank()
 
-fun Plan.boost(day: Day): Double =
+fun Plan.earnedBoost(day: Day): Double =
     (day.exercise.walkKm ?: 0.0) * walkKcalPerKm + if (day.exercise.strength == true) strengthKcal else 0
+
+fun Plan.boost(day: Day): Double = earnedBoost(day) * eatBackPct.coerceIn(0, 100) / 100.0
 
 fun Plan.budget(day: Day): Double = kcalMax + boost(day)
 
@@ -154,3 +159,45 @@ fun Double.fmt(): String =
 fun String.toNum(): Double? = trim().replace(',', '.').toDoubleOrNull()
 
 fun Int.grouped(): String = String.format(java.util.Locale.US, "%,d", this)
+
+fun Journal.recentFoods(limit: Int = 12): List<Item> =
+    days.sortedByDescending { it.date }
+        .flatMap { it.items.reversed() }
+        .filter { it.kcal != null }
+        .groupBy { it.name.trim().lowercase() }
+        .map { (_, list) -> list.first() to list.size }
+        .sortedByDescending { it.second }
+        .take(limit)
+        .map { it.first }
+
+data class WeekStats(
+    val start: LocalDate,
+    val foodDays: Int,
+    val avgKcal: Double,
+    val avgProtein: Double,
+    val floorDays: Int,
+    val strengthDays: Int,
+    val walkKm: Double,
+    val avgSleep: Double?,
+    val weight: Double?,
+)
+
+fun Journal.weeks(): List<WeekStats> =
+    days.groupBy { LocalDate.parse(it.date).with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)) }
+        .map { (start, ds) ->
+            val food = ds.filter { it.items.isNotEmpty() || it.totals != null }
+            val sleeps = ds.mapNotNull { it.sleep?.hours }
+            WeekStats(
+                start = start,
+                foodDays = food.size,
+                avgKcal = if (food.isEmpty()) 0.0 else food.sumOf { it.eatenKcal() } / food.size,
+                avgProtein = if (food.isEmpty()) 0.0 else food.sumOf { it.eatenProtein() } / food.size,
+                floorDays = food.count { it.eatenProtein() >= plan.proteinFloorG },
+                strengthDays = ds.count { it.exercise.strength == true },
+                walkKm = ds.sumOf { it.exercise.walkKm ?: 0.0 },
+                avgSleep = if (sleeps.isEmpty()) null else sleeps.average(),
+                weight = ds.sortedBy { it.date }.lastOrNull { it.weightKg != null }?.weightKg,
+            )
+        }
+        .filter { it.foodDays > 0 || it.weight != null || it.strengthDays > 0 || it.walkKm > 0 || it.avgSleep != null }
+        .sortedByDescending { it.start }

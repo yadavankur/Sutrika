@@ -43,6 +43,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.sutrika.Day
+import app.sutrika.ImportPlan
+import app.sutrika.earnedBoost
+import app.sutrika.recentFoods
 import app.sutrika.Item
 import app.sutrika.MainViewModel
 import app.sutrika.Plan
@@ -76,6 +79,7 @@ fun TodayScreen(vm: MainViewModel) {
     var editing by remember { mutableStateOf<Item?>(null) }
     var adding by remember { mutableStateOf(false) }
     var pasting by remember { mutableStateOf(false) }
+    var importPlan by remember { mutableStateOf<ImportPlan?>(null) }
     var editingStats by remember { mutableStateOf(false) }
 
     Box(Modifier.fillMaxSize()) {
@@ -142,6 +146,7 @@ fun TodayScreen(vm: MainViewModel) {
         ItemDialog(
             initial = Item(name = "", period = periodForNow()),
             isNew = true,
+            suggestions = journal.recentFoods(),
             onSave = { vm.saveItem(date, it); adding = false },
             onDelete = {},
             onDismiss = { adding = false },
@@ -159,10 +164,22 @@ fun TodayScreen(vm: MainViewModel) {
     if (pasting) {
         PasteDialog(
             onImport = { text ->
-                Toast.makeText(ctx, vm.importText(text, date), Toast.LENGTH_LONG).show()
+                val (p, err) = vm.planImport(text, date)
+                if (err != null) Toast.makeText(ctx, err, Toast.LENGTH_LONG).show()
+                importPlan = p
                 pasting = false
             },
             onDismiss = { pasting = false },
+        )
+    }
+    importPlan?.let { p ->
+        ImportPreviewDialog(
+            plan = p,
+            onConfirm = { sel ->
+                Toast.makeText(ctx, vm.applyImport(p, sel), Toast.LENGTH_LONG).show()
+                importPlan = null
+            },
+            onDismiss = { importPlan = null },
         )
     }
     if (editingStats) {
@@ -179,6 +196,7 @@ private fun SummaryCard(plan: Plan, day: Day) {
     val eaten = day.eatenKcal()
     val budget = plan.budget(day)
     val boost = plan.boost(day)
+    val earned = plan.earnedBoost(day)
     val protein = day.eatenProtein()
     val left = budget - eaten
     val scheme = MaterialTheme.colorScheme
@@ -201,10 +219,21 @@ private fun SummaryCard(plan: Plan, day: Day) {
                 style = MaterialTheme.typography.bodyMedium,
             )
             Text(
-                "Aim ${plan.kcalMin.grouped()}–${plan.kcalMax.grouped()}" +
-                    if (boost > 0) " · +${boost.roundToInt()} from exercise" else "",
+                "Aim ${plan.kcalMin.grouped()}–${plan.kcalMax.grouped()}" + when {
+                    earned <= 0 -> ""
+                    boost < earned -> " · +${boost.roundToInt()} of ${earned.roundToInt()} earned from exercise"
+                    else -> " · +${boost.roundToInt()} from exercise"
+                },
                 style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
             )
+            if (boost > 0) {
+                val baseLeft = plan.kcalMax - eaten
+                Text(
+                    "Without exercise: " + if (baseLeft >= 0) "${baseLeft.roundToInt().grouped()} left"
+                    else "${(-baseLeft).roundToInt().grouped()} over",
+                    style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
+                )
+            }
 
             Spacer(Modifier.height(8.dp))
 

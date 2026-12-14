@@ -1,0 +1,3 @@
+-keep class app.sutrika.** { *; }
+-keepattributes *Annotation*, InnerClasses
+-dontnote kotlinx.serialization.**

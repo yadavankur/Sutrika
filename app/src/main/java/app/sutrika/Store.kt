@@ -32,21 +32,37 @@ class Store(private val file: File) {
     }
 }
 
+sealed class ImportPlan {
+    data class Items(val date: LocalDate, val items: List<Item>, val duplicateIds: Set<String>) : ImportPlan()
+    data class Log(val days: List<Day>, val plan: Plan?, val replaced: Int) : ImportPlan()
+}
+
 object Importer {
 
     data class Result(val journal: Journal, val message: String)
 
-    fun apply(journal: Journal, raw: String, date: LocalDate, defaultPeriod: String): Result {
+    fun plan(journal: Journal, raw: String, date: LocalDate, defaultPeriod: String): ImportPlan {
         val el = SutrikaJson.parseToJsonElement(extractJson(raw))
         return when {
-            el is JsonArray -> addItems(journal, el.mapNotNull { item(it, defaultPeriod) }, date)
-            el is JsonObject && el["days"] is JsonArray -> mergeLog(journal, el)
+            el is JsonArray -> itemsPlan(journal, el.mapNotNull { item(it, defaultPeriod) }, date)
+            el is JsonObject && el["days"] is JsonArray -> logPlan(journal, el)
             el is JsonObject && el["items"] is JsonArray -> {
                 val d = el.str("date")?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: date
-                addItems(journal, (el["items"] as JsonArray).mapNotNull { item(it, defaultPeriod) }, d)
+                itemsPlan(journal, (el["items"] as JsonArray).mapNotNull { item(it, defaultPeriod) }, d)
             }
-            el is JsonObject -> addItems(journal, listOfNotNull(item(el, defaultPeriod)), date)
+            el is JsonObject -> itemsPlan(journal, listOfNotNull(item(el, defaultPeriod)), date)
             else -> throw IllegalArgumentException("That isn't a list of food or a log")
+        }
+    }
+
+    fun apply(journal: Journal, plan: ImportPlan, selected: Set<String>): Result = when (plan) {
+        is ImportPlan.Items -> addItems(journal, plan.items.filter { it.id in selected }, plan.date)
+        is ImportPlan.Log -> {
+            val dates = plan.days.map { it.date }.toSet()
+            val merged = (journal.days.filter { it.date !in dates } + plan.days).sortedBy { it.date }
+            val msg = "Imported ${plan.days.size} day${if (plan.days.size == 1) "" else "s"}" +
+                if (plan.plan != null) " and the plan" else ""
+            Result(journal.copy(plan = plan.plan ?: journal.plan, days = merged), msg)
         }
     }
 
@@ -57,8 +73,15 @@ object Importer {
         return raw.substring(start, end + 1)
     }
 
-    private fun addItems(journal: Journal, items: List<Item>, date: LocalDate): Result {
+    private fun itemsPlan(journal: Journal, items: List<Item>, date: LocalDate): ImportPlan.Items {
         require(items.isNotEmpty()) { "No food items found" }
+        val existing = journal.day(date).items.map { it.name.trim().lowercase() to it.kcal }.toSet()
+        val dups = items.filter { (it.name.trim().lowercase() to it.kcal) in existing }.map { it.id }.toSet()
+        return ImportPlan.Items(date, items, dups)
+    }
+
+    private fun addItems(journal: Journal, items: List<Item>, date: LocalDate): Result {
+        require(items.isNotEmpty()) { "Nothing selected" }
         val day = journal.day(date)
         val kcal = items.sumOf { it.kcal ?: 0.0 }
         val label = if (date == LocalDate.now()) "today" else date.toString()
@@ -68,16 +91,13 @@ object Importer {
         )
     }
 
-    private fun mergeLog(journal: Journal, obj: JsonObject): Result {
+    private fun logPlan(journal: Journal, obj: JsonObject): ImportPlan.Log {
         val incoming = (obj["days"] as JsonArray).mapNotNull { parseDay(it) }
         require(incoming.isNotEmpty()) { "No days found in that log" }
-        val dates = incoming.map { it.date }.toSet()
-        val merged = (journal.days.filter { it.date !in dates } + incoming).sortedBy { it.date }
-        val adoptPlan = journal.days.none { it.hasData() } && obj["plan"] is JsonObject
-        val plan = if (adoptPlan) parsePlan(obj["plan"] as JsonObject, journal.plan) else journal.plan
-        val msg = "Imported ${incoming.size} day${if (incoming.size == 1) "" else "s"}" +
-            if (adoptPlan) " and the plan" else ""
-        return Result(journal.copy(plan = plan, days = merged), msg)
+        val withData = journal.days.filter { it.hasData() }.map { it.date }.toSet()
+        val replaced = incoming.count { it.date in withData }
+        val adopt = withData.isEmpty() && obj["plan"] is JsonObject
+        return ImportPlan.Log(incoming, if (adopt) parsePlan(obj["plan"] as JsonObject, journal.plan) else null, replaced)
     }
 
     private fun parsePlan(o: JsonObject, base: Plan): Plan {
