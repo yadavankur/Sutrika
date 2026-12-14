@@ -4,6 +4,8 @@ import android.content.Context
 import java.io.File
 import java.time.LocalDate
 
+const val MAX_MINUTE = 300
+
 object StepStore {
 
     private fun dir(ctx: Context) = File(ctx.filesDir, "steps").apply { mkdirs() }
@@ -19,7 +21,7 @@ object StepStore {
                 val p = line.split(',')
                 val m = p.getOrNull(0)?.toIntOrNull()
                 val s = p.getOrNull(1)?.toIntOrNull()
-                if (m != null && s != null && m in 0..1439 && s > 0) a[m] += s
+                if (m != null && s != null && m in 0..1439 && s in 1..MAX_MINUTE) a[m] += s
             }
         }
         return a
@@ -57,7 +59,7 @@ object StepStore {
             val m = hm.getOrNull(1)?.toIntOrNull() ?: return@forEach
             val s = p.getOrNull(2)?.trim()?.toIntOrNull() ?: return@forEach
             val i = h * 60 + m
-            if (i in 0..1439 && s > 0) {
+            if (i in 0..1439 && s in 1..MAX_MINUTE) {
                 a[i] = maxOf(a[i], s)
                 any = true
             }

@@ -95,7 +95,11 @@ class StepService : Service(), SensorEventListener {
         minutes = StepStore.read(this, day)
         boot = System.currentTimeMillis() - SystemClock.elapsedRealtime()
         val savedBoot = StepPrefs.lastBoot(this)
-        last = if (kotlin.math.abs(savedBoot - boot) < 120_000) StepPrefs.lastCounter(this) else 0f
+        last = when {
+            savedBoot != 0L && kotlin.math.abs(savedBoot - boot) < 120_000 -> StepPrefs.lastCounter(this)
+            savedBoot != 0L && SystemClock.elapsedRealtime() < 15 * 60_000 -> 0f
+            else -> -1f
+        }
         sm.registerListener(this, sensor, SensorManager.SENSOR_DELAY_NORMAL, 60_000_000)
         handler.post(tick)
     }
@@ -122,7 +126,7 @@ class StepService : Service(), SensorEventListener {
             else -> c - last
         }
         last = c
-        if (delta <= 0f) return
+        if (delta <= 0f || delta > MAX_MINUTE) return
         val t = Instant.ofEpochMilli(wall).atZone(ZoneId.systemDefault())
         val d = t.toLocalDate()
         val m = t.hour * 60 + t.minute
