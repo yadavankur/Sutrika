@@ -45,13 +45,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun stepsInfo(date: LocalDate): StepsInfo =
         app.sutrika.steps.stepsInfo(getApplication<Application>(), date, watch.value)
 
-    fun refreshWatch(date: LocalDate) {
+    fun refreshWatch(date: LocalDate) = refreshWatch(weekStart(date), date)
+
+    fun refreshWatch(from: LocalDate, toDate: LocalDate) {
         viewModelScope.launch {
             val ctx = getApplication<Application>()
             val ok = runCatching { Health.granted(ctx) }.getOrDefault(false)
             watchConnected.value = ok
             if (!ok) return@launch
-            val from = weekStart(date)
+            val date = if (toDate.isAfter(LocalDate.now())) LocalDate.now() else toDate
+            if (date.isBefore(from)) return@launch
             val origin = Health.watchOrigin(ctx)
             val recs = runCatching { Health.steps(ctx, from, date) }.getOrNull() ?: return@launch
             val mine = recs.filter { it.origin == origin }
@@ -90,6 +93,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun deleteItem(date: LocalDate, id: String) = updateDay(date) { d -> d.copy(items = d.items.filter { it.id != id }) }
 
     fun setPlan(plan: Plan) = update { it.copy(plan = plan) }
+
+    fun goals(dates: List<LocalDate>): List<DayGoals> =
+        goalsFor(getApplication<Application>(), _journal.value, dates, watch.value)
+
+    fun copyItems(date: LocalDate, period: String, items: List<Item>) = updateDay(date) { d ->
+        d.copy(items = d.items + items.map { it.copy(id = java.util.UUID.randomUUID().toString(), period = period) })
+    }
 
     fun planImport(raw: String, date: LocalDate): Pair<ImportPlan?, String?> = try {
         Importer.plan(_journal.value, raw, date, periodForNow()) to null

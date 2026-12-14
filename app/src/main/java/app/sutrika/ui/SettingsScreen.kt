@@ -32,6 +32,8 @@ import androidx.compose.ui.unit.dp
 import app.sutrika.BuildConfig
 import app.sutrika.MainViewModel
 import app.sutrika.ImportPlan
+import app.sutrika.fmt
+import app.sutrika.toNum
 import app.sutrika.health.Health
 import app.sutrika.health.StepRec
 import androidx.compose.runtime.LaunchedEffect
@@ -55,7 +57,7 @@ const val GEMINI_PROMPT = """Estimate the food in this photo. Reply with JSON on
 "unit" is g, ml or count. "period" is one of morning, brunch, midday, afternoon, evening, late_night. Judge portion sizes from the plate and cutlery."""
 
 @Composable
-fun SettingsScreen(vm: MainViewModel) {
+fun SettingsScreen(vm: MainViewModel, section: String) {
     val journal by vm.journal.collectAsState()
     val plan = journal.plan
     val ctx = LocalContext.current
@@ -73,6 +75,7 @@ fun SettingsScreen(vm: MainViewModel) {
     var strengthKcal by remember(plan) { mutableStateOf(plan.strengthKcal.toString()) }
     var strength by remember(plan) { mutableStateOf(plan.strength) }
     var eatBack by remember(plan) { mutableStateOf(plan.eatBackPct.toString()) }
+    var sleepH by remember(plan) { mutableStateOf(plan.sleepHours.fmt()) }
     var importPlan by remember { mutableStateOf<ImportPlan?>(null) }
     var stepsOn by remember { mutableStateOf(StepPrefs.enabled(ctx)) }
     val scope = rememberCoroutineScope()
@@ -128,10 +131,10 @@ fun SettingsScreen(vm: MainViewModel) {
     }
 
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text("Plan", style = MaterialTheme.typography.titleLarge)
+        if (section == "plan") {
         OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(start, { start = it }, label = { Text("Start (YYYY-MM-DD)") }, singleLine = true,
@@ -152,7 +155,10 @@ fun SettingsScreen(vm: MainViewModel) {
             NumField("kcal per km walked", walkKcal, { walkKcal = it }, Modifier.weight(1f))
             NumField("kcal per strength day", strengthKcal, { strengthKcal = it }, Modifier.weight(1f))
         }
-        NumField("Eat back % of exercise", eatBack, { eatBack = it }, Modifier.fillMaxWidth())
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            NumField("Eat back % of exercise", eatBack, { eatBack = it }, Modifier.weight(1f))
+            NumField("Sleep target h", sleepH, { sleepH = it }, Modifier.weight(1f))
+        }
         OutlinedTextField(strength, { strength = it }, label = { Text("Strength routine") },
             modifier = Modifier.fillMaxWidth())
 
@@ -175,6 +181,7 @@ fun SettingsScreen(vm: MainViewModel) {
                         strengthKcal = strengthKcal.toIntOrNull() ?: plan.strengthKcal,
                         strength = strength.trim(),
                         eatBackPct = eatBack.toIntOrNull()?.coerceIn(0, 100) ?: plan.eatBackPct,
+                        sleepHours = sleepH.toNum() ?: plan.sleepHours,
                     )
                 )
                 toast("Plan saved")
@@ -186,9 +193,10 @@ fun SettingsScreen(vm: MainViewModel) {
             }) { Text("Restart from today") }
         }
 
-        HorizontalDivider(Modifier.padding(vertical = 8.dp))
+        }
 
-        Text("Steps", style = MaterialTheme.typography.titleLarge)
+        if (section == "steps") {
+        Text("Phone steps", style = MaterialTheme.typography.titleMedium)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Count steps in the background")
@@ -218,9 +226,7 @@ fun SettingsScreen(vm: MainViewModel) {
             Text("Import step files (steplog CSV)")
         }
 
-        HorizontalDivider(Modifier.padding(vertical = 8.dp))
-
-        Text("Watch steps", style = MaterialTheme.typography.titleLarge)
+        Text("Watch steps", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp))
         Text(
             if (!Health.available(ctx)) "Health Connect isn't available on this phone."
             else if (hcConnected) "Connected. Watch source: ${Health.watchOrigin(ctx)}"
@@ -242,9 +248,9 @@ fun SettingsScreen(vm: MainViewModel) {
             }
         }
 
-        HorizontalDivider(Modifier.padding(vertical = 8.dp))
+        }
 
-        Text("Gemini", style = MaterialTheme.typography.titleLarge)
+        if (section == "gemini") {
         Text(
             "Copy this prompt, send it to Gemini with a plate photo, then copy its reply and use Paste JSON on the Today screen.",
             style = MaterialTheme.typography.bodyMedium,
@@ -254,9 +260,10 @@ fun SettingsScreen(vm: MainViewModel) {
             toast("Prompt copied")
         }) { Text("Copy Gemini prompt") }
 
-        HorizontalDivider(Modifier.padding(vertical = 8.dp))
+        Text(GEMINI_PROMPT, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
 
-        Text("Backup", style = MaterialTheme.typography.titleLarge)
+        if (section == "backup") {
         Text(
             "Data is stored on this phone only. Imported days are merged in.",
             style = MaterialTheme.typography.bodyMedium,
@@ -275,12 +282,16 @@ fun SettingsScreen(vm: MainViewModel) {
             Text("Import from file")
         }
 
+        }
+
+        if (section == "about") {
         Text(
             "Sutrika ${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 16.dp),
+            style = MaterialTheme.typography.bodyLarge,
         )
+        Text("Data stays on this phone.", style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 
     importPlan?.let { p ->

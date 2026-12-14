@@ -32,6 +32,7 @@ data class Plan(
     @SerialName("walk_kcal_per_km") val walkKcalPerKm: Int = 50,
     @SerialName("strength_kcal") val strengthKcal: Int = 150,
     @SerialName("eat_back_pct") val eatBackPct: Int = 100,
+    @SerialName("sleep_hours") val sleepHours: Double = 7.5,
     val strength: String = "",
 )
 

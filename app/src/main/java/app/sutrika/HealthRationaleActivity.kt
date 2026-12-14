@@ -16,7 +16,7 @@ class HealthRationaleActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            SutrikaTheme {
+            app.sutrika.ui.SutrikaTheme {
                 Surface(Modifier.fillMaxSize()) {
                     Column(Modifier.padding(24.dp)) {
                         Text("Sutrika and Health Connect", style = MaterialTheme.typography.titleLarge)

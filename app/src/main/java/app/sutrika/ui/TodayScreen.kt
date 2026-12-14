@@ -1,8 +1,6 @@
-@file:OptIn(ExperimentalMaterial3Api::class)
-
 package app.sutrika.ui
 
-import android.widget.Toast
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -10,405 +8,293 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material3.Card
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExtendedFloatingActionButton
-import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import app.sutrika.Day
-import app.sutrika.steps.LEVELS
-import app.sutrika.steps.StepPrefs
-import app.sutrika.steps.StepsInfo
-import app.sutrika.steps.WEEK_GOAL
-import app.sutrika.ImportPlan
-import app.sutrika.earnedBoost
-import app.sutrika.recentFoods
+import androidx.compose.ui.unit.sp
+import app.sutrika.DayGoals
 import app.sutrika.Item
 import app.sutrika.MainViewModel
 import app.sutrika.Plan
-import app.sutrika.boost
-import app.sutrika.budget
 import app.sutrika.day
 import app.sutrika.dayLabel
-import app.sutrika.eatenKcal
-import app.sutrika.eatenProtein
 import app.sutrika.fmt
 import app.sutrika.grouped
-import app.sutrika.periodForNow
 import app.sutrika.periodLabel
 import app.sutrika.periodOrder
-import app.sutrika.unknownCount
+import app.sutrika.recentFoods
+import app.sutrika.steps.StepPrefs
+import app.sutrika.steps.weekStart
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
 
-private val DAY_FORMAT = DateTimeFormatter.ofPattern("EEE d MMM")
+private val LONG = DateTimeFormatter.ofPattern("EEE d MMM")
+private val BASE_PERIODS = listOf("morning", "midday", "afternoon", "evening")
+
+fun ringColor(g: DayGoals, plan: Plan): Color = when {
+    !g.hasFood -> Sk.Line
+    g.eaten > g.budget -> Sk.Over
+    g.eaten >= plan.kcalMin -> Sk.Move
+    else -> Sk.Food
+}
 
 @Composable
-fun TodayScreen(vm: MainViewModel) {
+fun TodayScreen(vm: MainViewModel, onAdd: (String?) -> Unit, onQuests: () -> Unit) {
     val journal by vm.journal.collectAsState()
     val date by vm.selected.collectAsState()
+    val tick by vm.tick.collectAsState()
+    val watch by vm.watch.collectAsState()
     val plan = journal.plan
     val day = journal.day(date)
     val today = LocalDate.now()
-    val ctx = LocalContext.current
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+
+    LaunchedEffect(date, tick) { vm.refreshWatch(date) }
+    val ws = weekStart(date)
+    val week = remember(ws) { (0..6).map { ws.plusDays(it.toLong()) } }
+    val goals = remember(ws, journal, watch, tick) { vm.goals(week) }
+    val g = goals.first { it.date == date }
+    val steps = remember(date, journal, watch, tick) { vm.stepsInfo(date) }
 
     var editing by remember { mutableStateOf<Item?>(null) }
-    var adding by remember { mutableStateOf(false) }
-    var pasting by remember { mutableStateOf(false) }
-    var importPlan by remember { mutableStateOf<ImportPlan?>(null) }
-    val tick by vm.tick.collectAsState()
-    val watch by vm.watch.collectAsState()
-    LaunchedEffect(date, tick) { vm.refreshWatch(date) }
-    val steps = remember(date, tick, journal, watch) { vm.stepsInfo(date) }
     var editingStats by remember { mutableStateOf(false) }
+    val open = remember { mutableStateListOf<String>() }
 
-    Box(Modifier.fillMaxSize()) {
-        LazyColumn(
-            contentPadding = PaddingValues(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 160.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            item {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = { vm.selected.value = date.minusDays(1) }) {
-                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Previous day")
-                    }
+    LazyColumn(
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                ScreenTitle(
+                    if (date == today) "Today" else date.format(LONG),
+                    "${if (date == today) date.format(LONG) + " · " else ""}${plan.dayLabel(date)}",
+                    Modifier.weight(1f).clickable { vm.selected.value = today },
+                )
+                IconButton(onClick = { vm.selected.value = date.minusWeeks(1) }) {
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Previous week", tint = Sk.Text)
+                }
+                IconButton(
+                    onClick = { vm.selected.value = minOf(date.plusWeeks(1), today) },
+                    enabled = weekStart(today).isAfter(ws),
+                ) {
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Next week",
+                        tint = if (weekStart(today).isAfter(ws)) Sk.Text else Sk.Dim)
+                }
+            }
+        }
+        item {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                goals.forEach { d ->
+                    val future = d.date.isAfter(today)
+                    val sel = d.date == date
                     Column(
-                        Modifier.weight(1f).clickable { vm.selected.value = today },
+                        Modifier.weight(1f).clip(RoundedCornerShape(14.dp))
+                            .background(if (sel) Sk.Surface2 else Color.Transparent)
+                            .clickable(enabled = !future) { vm.selected.value = d.date }
+                            .padding(vertical = 8.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        Text(if (date == today) "Today" else date.format(DAY_FORMAT), style = MaterialTheme.typography.titleLarge)
-                        Text(plan.dayLabel(date), style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    IconButton(onClick = { vm.selected.value = date.plusDays(1) }, enabled = date < today) {
-                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Next day")
+                        Text(d.date.dayOfWeek.name.take(1), fontSize = 11.sp, color = Sk.Muted)
+                        Ring((d.eaten / d.budget).toFloat(), ringColor(d, plan), 32.dp, 4.dp)
+                        Text("${d.date.dayOfMonth}", fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                            color = if (future) Sk.Dim else Sk.Text)
                     }
                 }
             }
-            item { SummaryCard(plan, day) }
-            item {
-                StepsCard(
-                    info = steps,
-                    isToday = date == today,
-                    stepsOn = StepPrefs.enabled(ctx),
-                    walkLogged = day.exercise.walkKm != null,
-                    onLogWalk = { km -> vm.updateDay(date) { it.copy(exercise = it.exercise.copy(walkKm = km)) } },
+        }
+        item {
+            Panel {
+                Row(Modifier.fillMaxWidth()) {
+                    RingStat("Food", (g.eaten / g.budget).toFloat(), if (g.eaten > g.budget) Sk.Over else Sk.Food,
+                        "${g.eaten.roundToInt().grouped()} / ${g.budget.roundToInt().grouped()}\nkcal", Modifier.weight(1f))
+                    RingStat("Protein", (g.protein / plan.proteinG).toFloat(), Sk.Protein,
+                        "${g.protein.roundToInt()} / ${plan.proteinG} g\nfloor ${plan.proteinFloorG}", Modifier.weight(1f))
+                    RingStat("Walk", g.walkMin.toFloat() / g.levelMin, Sk.Move,
+                        "${g.walkMin} / ${g.levelMin} min\n${g.steps.grouped()} steps", Modifier.weight(1f)) { editingStats = true }
+                    RingStat("Sleep", ((g.sleepHours ?: 0.0) / plan.sleepHours).toFloat(), Sk.Sleep,
+                        "${g.sleepHours?.fmt() ?: "–"} / ${plan.sleepHours.fmt()} h\n${if (g.sleepHours == null) "tap to log" else "logged"}",
+                        Modifier.weight(1f)) { editingStats = true }
+                }
+                val boost = g.budget - plan.kcalMax
+                val left = g.budget - g.eaten
+                Text(
+                    (if (left >= 0) "${left.roundToInt().grouped()} kcal left" else "${(-left).roundToInt().grouped()} kcal over") +
+                        (if (boost > 0) " · includes +${boost.roundToInt()} from exercise" else "") +
+                        (if (steps.watchSteps > 0) " · watch used ${steps.watchHours} h" else ""),
+                    fontSize = 12.sp, color = if (left < 0) Sk.Over else Sk.Muted,
                 )
-            }
-            item {
-                StatsCard(
-                    day = day,
-                    onToggleStrength = { on -> vm.updateDay(date) { it.copy(exercise = it.exercise.copy(strength = on)) } },
-                    onEdit = { editingStats = true },
-                )
-            }
-            val groups = day.items.groupBy { it.period }.toList().sortedBy { periodOrder(it.first) }
-            if (groups.isEmpty()) {
-                item {
-                    Text(
-                        "Nothing logged yet. Tap + to add food, or paste the JSON Gemini gives you for a plate photo.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(8.dp),
-                    )
+                if (steps.walked && day.exercise.walkKm == null && steps.walkKm > 0) {
+                    TextButton(onClick = { vm.updateDay(date) { it.copy(exercise = it.exercise.copy(walkKm = steps.walkKm)) } },
+                        contentPadding = PaddingValues(0.dp)) { Text("Walk counted · log ${steps.walkKm.fmt()} km to add it to your budget", color = Sk.Move) }
+                }
+                if (!steps.hasData && date == today && !StepPrefs.enabled(ctx)) {
+                    Text("Step counting is off. Turn it on in Me › Watch and steps.", fontSize = 12.sp, color = Sk.Muted)
                 }
             }
-            groups.forEach { (period, items) ->
-                item(key = "period_$period") { PeriodCard(period, items, onClick = { editing = it }) }
+        }
+        item { MiniQuests(g, plan, date == today, onQuests) }
+        item {
+            Panel {
+                PanelTitle("Food", "${g.eaten.roundToInt().grouped()} eaten · ${(g.budget - g.eaten).roundToInt().coerceAtLeast(0).grouped()} left")
+                val periods = (BASE_PERIODS + day.items.map { it.period }).distinct().sortedBy { periodOrder(it) }
+                periods.forEach { p ->
+                    val items = day.items.filter { it.period == p }
+                    val counted = items.filter { it.counted }
+                    val expanded = p in open
+                    Box(Modifier.fillMaxWidth().height(1.dp).background(Sk.Line))
+                    Row(
+                        Modifier.fillMaxWidth().clickable(enabled = items.isNotEmpty()) { if (expanded) open.remove(p) else open.add(p) }
+                            .padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(periodLabel(p), fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                if (items.isEmpty()) "Nothing yet" else items.joinToString(", ") { it.name },
+                                fontSize = 13.sp, color = Sk.Muted, maxLines = if (expanded) 3 else 1, overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        if (items.isNotEmpty()) {
+                            Column(horizontalAlignment = Alignment.End, modifier = Modifier.padding(horizontal = 8.dp)) {
+                                Text("${counted.sumOf { it.kcal ?: 0.0 }.roundToInt()} kcal", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                                Text("${counted.sumOf { it.proteinG ?: 0.0 }.roundToInt()} g", fontSize = 12.sp, color = Sk.Protein)
+                            }
+                        }
+                        Box(
+                            Modifier.size(40.dp).clip(CircleShape).background(Sk.Surface2).clickable { onAdd(p) },
+                            contentAlignment = Alignment.Center,
+                        ) { Icon(Icons.Filled.Add, "Add to ${periodLabel(p)}", tint = Sk.Text, modifier = Modifier.size(18.dp)) }
+                    }
+                    if (expanded) {
+                        items.forEach { item ->
+                            Row(
+                                Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { editing = item }
+                                    .padding(start = 12.dp, top = 6.dp, bottom = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(item.name, fontSize = 14.sp, color = if (item.counted) Sk.Text else Sk.Muted)
+                                    val detail = listOfNotNull(
+                                        item.qty?.let { q -> "${q.fmt()}${item.unit?.let { " $it" } ?: ""}" },
+                                        item.qtyNote, if (!item.counted) "not counted" else null,
+                                    ).joinToString(" · ")
+                                    if (detail.isNotEmpty()) Text(detail, fontSize = 12.sp, color = Sk.Muted)
+                                }
+                                Text(item.kcal?.let { "${it.roundToInt()}" } ?: "?", fontSize = 13.sp,
+                                    color = if (item.kcal == null) Sk.Food else Sk.Text, modifier = Modifier.padding(end = 56.dp))
+                            }
+                        }
+                    }
+                }
             }
         }
-
-        Column(
-            Modifier.align(Alignment.BottomEnd).padding(16.dp),
-            horizontalAlignment = Alignment.End,
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            ExtendedFloatingActionButton(
-                onClick = { pasting = true },
-                containerColor = MaterialTheme.colorScheme.secondaryContainer,
-            ) { Text("Paste JSON") }
-            FloatingActionButton(onClick = { adding = true }) { Icon(Icons.Filled.Add, "Add food") }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Panel(Modifier.weight(1f), onClick = { editingStats = true }) {
+                    Text("Weight", fontSize = 12.sp, color = Sk.Muted)
+                    Text(day.weightKg?.let { "${it.fmt()} kg" } ?: "Log weigh-in", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                }
+                Panel(Modifier.weight(1f), onClick = {
+                    vm.updateDay(date) { it.copy(exercise = it.exercise.copy(strength = it.exercise.strength != true)) }
+                }) {
+                    Text("Strength", fontSize = 12.sp, color = Sk.Muted)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (g.strength) Icon(Icons.Filled.Check, null, tint = Sk.Move, modifier = Modifier.size(18.dp))
+                        Text(if (g.strength) " Done" else "Tap when done", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
+        if (!day.notes.isNullOrBlank()) {
+            item { Panel(onClick = { editingStats = true }) { Text(day.notes ?: "", fontSize = 13.sp, color = Sk.Muted) } }
         }
     }
 
-    if (adding) {
-        ItemDialog(
-            initial = Item(name = "", period = periodForNow()),
-            isNew = true,
-            suggestions = journal.recentFoods(),
-            onSave = { vm.saveItem(date, it); adding = false },
-            onDelete = {},
-            onDismiss = { adding = false },
-        )
-    }
     editing?.let { item ->
         ItemDialog(
-            initial = item,
-            isNew = false,
+            initial = item, isNew = false,
             onSave = { vm.saveItem(date, it); editing = null },
             onDelete = { vm.deleteItem(date, item.id); editing = null },
             onDismiss = { editing = null },
         )
     }
-    if (pasting) {
-        PasteDialog(
-            onImport = { text ->
-                val (p, err) = vm.planImport(text, date)
-                if (err != null) Toast.makeText(ctx, err, Toast.LENGTH_LONG).show()
-                importPlan = p
-                pasting = false
-            },
-            onDismiss = { pasting = false },
-        )
-    }
-    importPlan?.let { p ->
-        ImportPreviewDialog(
-            plan = p,
-            onConfirm = { sel ->
-                Toast.makeText(ctx, vm.applyImport(p, sel), Toast.LENGTH_LONG).show()
-                importPlan = null
-            },
-            onDismiss = { importPlan = null },
-        )
-    }
     if (editingStats) {
-        StatsDialog(
-            day = day,
-            onSave = { updated -> vm.updateDay(date) { updated }; editingStats = false },
-            onDismiss = { editingStats = false },
-        )
+        StatsDialog(day = day, onSave = { u -> vm.updateDay(date) { u }; editingStats = false }, onDismiss = { editingStats = false })
     }
 }
 
 @Composable
-private fun SummaryCard(plan: Plan, day: Day) {
-    val eaten = day.eatenKcal()
-    val budget = plan.budget(day)
-    val boost = plan.boost(day)
-    val earned = plan.earnedBoost(day)
-    val protein = day.eatenProtein()
-    val left = budget - eaten
-    val scheme = MaterialTheme.colorScheme
-
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Row(verticalAlignment = Alignment.Bottom) {
-                Text(eaten.roundToInt().grouped(), style = MaterialTheme.typography.headlineMedium)
-                Text("  / ${budget.roundToInt().grouped()} kcal", style = MaterialTheme.typography.bodyLarge,
-                    modifier = Modifier.padding(bottom = 4.dp))
-            }
-            LinearProgressIndicator(
-                progress = { (eaten / budget).toFloat().coerceIn(0f, 1f) },
-                modifier = Modifier.fillMaxWidth().height(8.dp),
-                color = if (eaten > budget) scheme.error else scheme.primary,
-            )
-            Text(
-                if (left >= 0) "${left.roundToInt().grouped()} kcal left" else "${(-left).roundToInt().grouped()} kcal over",
-                color = if (left < 0) scheme.error else scheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            Text(
-                "Aim ${plan.kcalMin.grouped()}–${plan.kcalMax.grouped()}" + when {
-                    earned <= 0 -> ""
-                    boost < earned -> " · +${boost.roundToInt()} of ${earned.roundToInt()} earned from exercise"
-                    else -> " · +${boost.roundToInt()} from exercise"
-                },
-                style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
-            )
-            if (boost > 0) {
-                val baseLeft = plan.kcalMax - eaten
-                Text(
-                    "Without exercise: " + if (baseLeft >= 0) "${baseLeft.roundToInt().grouped()} left"
-                    else "${(-baseLeft).roundToInt().grouped()} over",
-                    style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
-                )
-            }
-
-            Spacer(Modifier.height(8.dp))
-
-            Row(verticalAlignment = Alignment.Bottom) {
-                Text("${protein.roundToInt()} g", style = MaterialTheme.typography.titleLarge)
-                Text("  / ${plan.proteinG} g protein", style = MaterialTheme.typography.bodyLarge,
-                    modifier = Modifier.padding(bottom = 2.dp))
-            }
-            LinearProgressIndicator(
-                progress = { (protein / plan.proteinG).toFloat().coerceIn(0f, 1f) },
-                modifier = Modifier.fillMaxWidth().height(8.dp),
-                color = when {
-                    protein >= plan.proteinG -> scheme.primary
-                    protein >= plan.proteinFloorG -> scheme.tertiary
-                    else -> scheme.secondary
-                },
-            )
-            Text(
-                when {
-                    protein >= plan.proteinG -> "Target hit"
-                    protein >= plan.proteinFloorG -> "Floor of ${plan.proteinFloorG} g cleared"
-                    else -> "${(plan.proteinFloorG - protein).roundToInt()} g to the ${plan.proteinFloorG} g floor"
-                },
-                style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
-            )
-
-            val unknown = day.unknownCount()
-            if (unknown > 0) {
-                Text("$unknown item${if (unknown == 1) "" else "s"} without kcal yet",
-                    style = MaterialTheme.typography.bodySmall, color = scheme.tertiary)
-            }
+private fun RingStat(label: String, f: Float, color: Color, sub: String, modifier: Modifier, onClick: (() -> Unit)? = null) {
+    Column(
+        (if (onClick != null) modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick) else modifier),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Ring(f, color, 64.dp, 7.dp) {
+            Text("${(f.coerceAtLeast(0f) * 100).roundToInt()}%", fontSize = 14.sp, fontWeight = FontWeight.Bold)
         }
+        Text(label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        Text(sub, fontSize = 11.sp, color = Sk.Muted, textAlign = TextAlign.Center, lineHeight = 14.sp)
     }
 }
 
 @Composable
-private fun StatsCard(day: Day, onToggleStrength: (Boolean) -> Unit, onEdit: () -> Unit) {
-    val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    Card(onClick = onEdit, modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(start = 4.dp, end = 16.dp, top = 4.dp, bottom = 12.dp)) {
+private fun MiniQuests(g: DayGoals, plan: Plan, isToday: Boolean, onQuests: () -> Unit) {
+    val list = listOf(
+        Triple("Protein floor, ${plan.proteinFloorG} g", g.proteinHit == true,
+            "${(plan.proteinFloorG - g.protein).roundToInt().coerceAtLeast(0)} g to go"),
+        Triple("Steady walk, ${g.levelMin} min", g.walk == true, "${(g.levelMin - g.walkMin).coerceAtLeast(0)} min to go"),
+        Triple("Strength", g.strength, if (isToday) "tap the tile below" else "not logged"),
+        Triple("Sleep ${plan.sleepHours.fmt()} h", g.sleep == true, if (g.sleepHours == null) "log it" else "${g.sleepHours.fmt()} h"),
+    )
+    val done = list.count { it.second }
+    Panel(onClick = onQuests) {
+        PanelTitle("Quests", "$done of ${list.size}", Sk.Food)
+        Bar(done.toFloat() / list.size, Sk.Food)
+        val openOnes = list.filter { !it.second }
+        if (openOnes.isEmpty()) Text("All done for the day", fontSize = 13.sp, color = Sk.Move)
+        else Text("Still open", fontSize = 12.sp, color = Sk.Muted)
+        openOnes.forEach { q ->
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(checked = day.exercise.strength == true, onCheckedChange = onToggleStrength)
-                Text("Strength done", modifier = Modifier.weight(1f))
-                Text("Edit", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
-            }
-            Column(Modifier.padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                StatLine("Walk", day.exercise.walkKm?.let { "${it.fmt()} km" })
-                StatLine("Sleep", day.sleep?.let { s ->
-                    listOfNotNull(s.hours?.let { "${it.fmt()} h" }, s.score?.let { "score $it" }).joinToString(" · ")
-                })
-                StatLine("Weight", day.weightKg?.let { "${it.fmt()} kg" })
-                day.notes?.takeIf { it.isNotBlank() }?.let {
-                    Text(it, style = MaterialTheme.typography.bodySmall, color = muted, modifier = Modifier.padding(top = 4.dp))
-                }
+                Box(Modifier.size(16.dp).clip(CircleShape).background(Sk.Line))
+                Spacer(Modifier.width(10.dp))
+                Text(q.first, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                Text(q.third, fontSize = 12.sp, color = Sk.Muted)
             }
         }
-    }
-}
-
-@Composable
-private fun StatLine(label: String, value: String?) {
-    Row {
-        Text(label, modifier = Modifier.width(72.dp), color = MaterialTheme.colorScheme.onSurfaceVariant,
-            style = MaterialTheme.typography.bodyMedium)
-        Text(value?.takeIf { it.isNotBlank() } ?: "–", style = MaterialTheme.typography.bodyMedium)
-    }
-}
-
-@Composable
-private fun PeriodCard(period: String, items: List<Item>, onClick: (Item) -> Unit) {
-    val counted = items.filter { it.counted }
-    val kcal = counted.sumOf { it.kcal ?: 0.0 }
-    val protein = counted.sumOf { it.proteinG ?: 0.0 }
-    val muted = MaterialTheme.colorScheme.onSurfaceVariant
-
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(vertical = 8.dp)) {
-            Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(periodLabel(period), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                Text("${kcal.roundToInt()} kcal · ${protein.roundToInt()} g", style = MaterialTheme.typography.labelMedium, color = muted)
-            }
-            items.forEach { item ->
-                val detail = listOfNotNull(
-                    item.qty?.let { q -> "${q.fmt()}${item.unit?.let { " $it" } ?: ""}" },
-                    item.qtyNote?.takeIf { it.isNotBlank() },
-                    if (!item.counted) "not counted" else null,
-                ).joinToString(" · ")
-                Row(
-                    Modifier.fillMaxWidth().clickable { onClick(item) }.padding(horizontal = 16.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(item.name, style = MaterialTheme.typography.bodyLarge,
-                            color = if (item.counted) Color.Unspecified else muted,
-                            maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        if (detail.isNotEmpty()) Text(detail, style = MaterialTheme.typography.bodySmall, color = muted)
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    Column(horizontalAlignment = Alignment.End) {
-                        Text(item.kcal?.let { "${it.roundToInt()} kcal" } ?: "? kcal",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = if (item.kcal == null) MaterialTheme.colorScheme.tertiary else Color.Unspecified)
-                        item.proteinG?.let { Text("${it.fmt()} g protein", style = MaterialTheme.typography.bodySmall, color = muted) }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun StepsCard(
-    info: StepsInfo,
-    isToday: Boolean,
-    stepsOn: Boolean,
-    walkLogged: Boolean,
-    onLogWalk: (Double) -> Unit,
-) {
-    val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    if (!info.hasData) {
-        if (isToday && !stepsOn) {
-            Text(
-                "Step counting is off. Turn it on in Settings to detect walks automatically.",
-                style = MaterialTheme.typography.bodySmall, color = muted,
-                modifier = Modifier.padding(horizontal = 8.dp),
-            )
-        }
-        return
-    }
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Row(verticalAlignment = Alignment.Bottom) {
-                Text(info.day.steps.grouped(), style = MaterialTheme.typography.titleLarge)
-                Text("  steps", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(bottom = 2.dp))
-            }
-            Text(
-                if (info.walked) "Walk counted: ${info.day.bestSteadyMin} min steady"
-                else "Longest steady stretch: ${info.day.bestSteadyMin} of ${info.levelMin} min",
-                color = if (info.walked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            if (info.watchSteps > 0) {
-                Text(
-                    "Phone ${info.phoneSteps.grouped()} · watch ${info.watchSteps.grouped()} · watch used for ${info.watchHours} h",
-                    style = MaterialTheme.typography.bodySmall, color = muted,
-                )
-            }
-            Text(
-                "Week: ${info.weekDays}/$WEEK_GOAL walk days · level ${info.levelIndex + 1} of ${LEVELS.size} (${info.levelMin} min)",
-                style = MaterialTheme.typography.bodySmall, color = muted,
-            )
-            if (info.walked && !walkLogged && info.walkKm > 0) {
-                TextButton(onClick = { onLogWalk(info.walkKm) }, contentPadding = PaddingValues(0.dp)) {
-                    Text("Log ${info.walkKm.fmt()} km walk")
-                }
-            }
-        }
+        Text("XP, streaks and chests arrive with the game update", fontSize = 12.sp, color = Sk.Muted)
     }
 }
