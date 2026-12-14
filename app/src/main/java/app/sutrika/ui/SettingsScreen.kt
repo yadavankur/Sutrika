@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import app.sutrika.BuildConfig
 import app.sutrika.MainViewModel
 import app.sutrika.ImportPlan
+import app.sutrika.bridge.Bridge
 import app.sutrika.fmt
 import app.sutrika.toNum
 import app.sutrika.health.Health
@@ -78,6 +79,13 @@ fun SettingsScreen(vm: MainViewModel, section: String) {
     var sleepH by remember(plan) { mutableStateOf(plan.sleepHours.fmt()) }
     var importPlan by remember { mutableStateOf<ImportPlan?>(null) }
     var stepsOn by remember { mutableStateOf(StepPrefs.enabled(ctx)) }
+    val treeLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) {
+            runCatching { Bridge.setTree(ctx, uri) }
+                .onSuccess { vm.syncBridge(); vm.pullNights(); toast("Folder set") }
+                .onFailure { toast("Couldn't use that folder: ${it.message}") }
+        }
+    }
     val scope = rememberCoroutineScope()
     var hcConnected by remember { mutableStateOf(false) }
     var hcCheck by remember { mutableStateOf<List<StepRec>?>(null) }
@@ -248,6 +256,37 @@ fun SettingsScreen(vm: MainViewModel, section: String) {
             }
         }
 
+        }
+
+        if (section == "bridge") {
+            val label = Bridge.folderLabel(ctx)
+            Text(
+                "Pick a folder in your phone storage, for example a new folder called Sutrika. " +
+                    "Sutrika keeps outbox/today.json there up to date, and reads night results the daemon drops into inbox/.",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Text(
+                if (label == null) "No folder chosen yet." else "Folder: $label",
+                style = MaterialTheme.typography.bodyMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+            )
+            if (label != null && label.startsWith("primary:")) {
+                Text("In Termux: ~/storage/shared/${label.removePrefix("primary:")}",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            val last = Bridge.lastWrite(ctx)
+            if (last > 0) {
+                Text("Last written: " + java.text.SimpleDateFormat("EEE HH:mm", java.util.Locale.getDefault()).format(java.util.Date(last)),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            val nights = journal.days.count { it.night != null }
+            Text("Night results received: $nights", style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { treeLauncher.launch(null) }) { Text(if (label == null) "Choose folder" else "Change folder") }
+                if (label != null) OutlinedButton(onClick = {
+                    vm.syncBridge(); Bridge.resetInbox(ctx); vm.pullNights(); toast("Synced")
+                }) { Text("Sync now") }
+            }
         }
 
         if (section == "gemini") {

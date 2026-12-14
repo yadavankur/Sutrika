@@ -166,6 +166,7 @@ class StepService : Service(), SensorEventListener {
             if (info.walked) "walk counted (${info.weekDays}/$WEEK_GOAL this week)"
             else "best steady stretch ${info.day.bestSteadyMin}/${info.levelMin} min"
         nm().notify(ONGOING_ID, ongoing(text))
+        Thread { app.sutrika.bridge.Bridge.sync(applicationContext) }.start()
         if (info.walked && StepPrefs.notified(this) != today.toString()) {
             StepPrefs.setNotified(this, today.toString())
             val n = NotificationCompat.Builder(this, WALK_CHANNEL)

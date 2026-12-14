@@ -33,6 +33,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     init {
         viewModelScope.launch {
             while (true) {
+                pullNights()
                 kotlinx.coroutines.delay(60_000)
                 tick.value++
             }
@@ -80,7 +81,24 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private fun update(f: (Journal) -> Journal) {
         val next = f(_journal.value)
         _journal.value = next
-        viewModelScope.launch(writer) { store.save(next) }
+        viewModelScope.launch(writer) {
+            store.save(next)
+            app.sutrika.bridge.Bridge.sync(getApplication<Application>())
+        }
+    }
+
+    fun pullNights() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val nights = app.sutrika.bridge.Bridge.readNights(getApplication<Application>())
+            if (nights.isEmpty()) return@launch
+            kotlinx.coroutines.withContext(Dispatchers.Main) {
+                nights.forEach { (d, n) -> updateDay(d) { it.copy(night = n) } }
+            }
+        }
+    }
+
+    fun syncBridge() {
+        viewModelScope.launch(writer) { app.sutrika.bridge.Bridge.sync(getApplication<Application>()) }
     }
 
     fun updateDay(date: LocalDate, f: (Day) -> Day) = update { it.withDay(f(it.day(date))) }

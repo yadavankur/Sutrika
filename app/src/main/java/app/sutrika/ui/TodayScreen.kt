@@ -165,7 +165,7 @@ fun TodayScreen(vm: MainViewModel, onAdd: (String?) -> Unit, onQuests: () -> Uni
                 }
             }
         }
-        item { MiniQuests(g, plan, date == today, onQuests) }
+        item { MiniQuests(g, plan, date == today, journal.day(date.minusDays(1)).night, onQuests) }
         item {
             Panel {
                 PanelTitle("Food", "${g.eaten.roundToInt().grouped()} eaten · ${(g.budget - g.eaten).roundToInt().coerceAtLeast(0).grouped()} left")
@@ -272,8 +272,13 @@ private fun RingStat(label: String, f: Float, color: Color, sub: String, modifie
 }
 
 @Composable
-private fun MiniQuests(g: DayGoals, plan: Plan, isToday: Boolean, onQuests: () -> Unit) {
-    val list = listOf(
+private fun MiniQuests(g: DayGoals, plan: Plan, isToday: Boolean, lastNight: app.sutrika.Night?, onQuests: () -> Unit) {
+    val nightLine = lastNight?.let { n ->
+        Triple("Phone down last night", n.phoneDown == true,
+            when (n.phoneDown) { null -> "couldn't check"; false -> "on ${n.minutesOn ?: 0} min after bedtime"; else -> "done" })
+    }
+    val list = listOfNotNull(
+        nightLine,
         Triple("Protein floor, ${plan.proteinFloorG} g", g.proteinHit == true,
             "${(plan.proteinFloorG - g.protein).roundToInt().coerceAtLeast(0)} g to go"),
         Triple("Steady walk, ${g.levelMin} min", g.walk == true, "${(g.levelMin - g.walkMin).coerceAtLeast(0)} min to go"),

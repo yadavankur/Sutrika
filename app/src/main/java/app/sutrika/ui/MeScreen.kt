@@ -51,6 +51,7 @@ private val SHADES = listOf(Color(0xFF222631), Color(0xFF3D3320), Color(0xFF6B53
 private val SECTIONS = listOf(
     Triple("plan", "Plan and targets", "Calories, protein, sleep, plan length, eat-back %"),
     Triple("steps", "Watch and steps", "Health Connect, phone step counter, step files"),
+    Triple("bridge", "Termux bridge", "Share today with the nag daemon, get night results"),
     Triple("gemini", "Gemini prompt", "Copy the plate-photo prompt"),
     Triple("backup", "Backup and import", "Save, share, import logs"),
     Triple("about", "About Sutrika", "Version and build"),

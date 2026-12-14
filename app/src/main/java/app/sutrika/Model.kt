@@ -69,6 +69,17 @@ data class Totals(
 )
 
 @Serializable
+data class Night(
+    val bedtime: String? = null,
+    @SerialName("phone_down_at") val phoneDownAt: String? = null,
+    @SerialName("phone_down") val phoneDown: Boolean? = null,
+    @SerialName("minutes_on_after_bedtime") val minutesOn: Int? = null,
+    val coverage: Double? = null,
+    @SerialName("in_bed_at") val inBedAt: String? = null,
+    @SerialName("wake_at") val wakeAt: String? = null,
+)
+
+@Serializable
 data class Day(
     val date: String,
     val items: List<Item> = emptyList(),
@@ -77,6 +88,7 @@ data class Day(
     @SerialName("weight_kg") val weightKg: Double? = null,
     val notes: String? = null,
     val totals: Totals? = null,
+    val night: Night? = null,
 )
 
 @Serializable

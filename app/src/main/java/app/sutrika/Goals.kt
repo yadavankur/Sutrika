@@ -25,6 +25,8 @@ data class DayGoals(
     val sleep: Boolean?,
     val sleepHours: Double?,
     val weight: Double?,
+    val phoneDown: Boolean?,
+    val night: app.sutrika.Night?,
 ) {
     val hits: Int get() = listOf(food, proteinHit, walk, sleep).count { it == true } + if (strength) 1 else 0
 }
@@ -58,6 +60,8 @@ fun goalsFor(ctx: Context, j: Journal, dates: List<LocalDate>, watch: Map<LocalD
             sleep = hours?.let { it >= plan.sleepHours },
             sleepHours = hours,
             weight = day.weightKg,
+            phoneDown = day.night?.phoneDown,
+            night = day.night,
         )
     }
 }

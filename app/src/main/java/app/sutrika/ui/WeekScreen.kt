@@ -134,6 +134,7 @@ fun WeekScreen(vm: MainViewModel, onOpenDay: (LocalDate) -> Unit, onMonth: () ->
                 "Steady walk" to { d -> d.walk to Sk.Move },
                 "Strength" to { d -> (if (d.strength) true else null) to Sk.Move },
                 "Sleep ${plan.sleepHours.fmt()} h+" to { d -> d.sleep to Sk.Sleep },
+                "Phone down" to { d -> d.phoneDown to Sk.Sleep },
             )
             rows.forEach { (label, f) ->
                 Box(Modifier.fillMaxWidth().height(1.dp).background(Sk.Line))
