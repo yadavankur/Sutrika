@@ -32,6 +32,16 @@ import androidx.compose.ui.unit.dp
 import app.sutrika.BuildConfig
 import app.sutrika.MainViewModel
 import app.sutrika.ImportPlan
+import app.sutrika.steps.StepPrefs
+import app.sutrika.steps.StepStore
+import app.sutrika.steps.hasStepPermission
+import app.sutrika.steps.startSteps
+import app.sutrika.steps.stopSteps
+import android.Manifest
+import android.os.Build
+import android.provider.OpenableColumns
+import androidx.compose.material3.Switch
+import androidx.compose.ui.Alignment
 import java.time.LocalDate
 
 const val GEMINI_PROMPT = """Estimate the food in this photo. Reply with JSON only, no other text: an array with one object per food, like
@@ -58,6 +68,30 @@ fun SettingsScreen(vm: MainViewModel) {
     var strength by remember(plan) { mutableStateOf(plan.strength) }
     var eatBack by remember(plan) { mutableStateOf(plan.eatBackPct.toString()) }
     var importPlan by remember { mutableStateOf<ImportPlan?>(null) }
+    var stepsOn by remember { mutableStateOf(StepPrefs.enabled(ctx)) }
+
+    val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        if (hasStepPermission(ctx)) {
+            StepPrefs.setEnabled(ctx, true)
+            stepsOn = true
+            startSteps(ctx)
+            toast("Step counting on")
+        } else {
+            toast("Sutrika needs the Physical activity permission to count steps")
+        }
+    }
+    val stepFilesLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        var days = 0
+        uris.forEach { uri ->
+            val name = ctx.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                ?.use { c -> if (c.moveToFirst()) c.getString(0) else null } ?: ""
+            val text = runCatching {
+                ctx.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+            }.getOrNull() ?: ""
+            if (StepStore.importSteplog(ctx, name, text) != null) days++
+        }
+        if (uris.isNotEmpty()) toast(if (days > 0) "Imported steps for $days day${if (days == 1) "" else "s"}" else "No step data found in those files")
+    }
 
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri != null) {
@@ -136,6 +170,38 @@ fun SettingsScreen(vm: MainViewModel) {
                 vm.setPlan(plan.copy(start = LocalDate.now().toString()))
                 toast("New plan starts today")
             }) { Text("Restart from today") }
+        }
+
+        HorizontalDivider(Modifier.padding(vertical = 8.dp))
+
+        Text("Steps", style = MaterialTheme.typography.titleLarge)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Count steps in the background")
+                Text(
+                    "Uses the phone's step counter. Shows a silent notification while running.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Switch(checked = stepsOn, onCheckedChange = { on ->
+                if (on) {
+                    val perms = buildList {
+                        if (Build.VERSION.SDK_INT >= 29) add(Manifest.permission.ACTIVITY_RECOGNITION)
+                        if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
+                    }
+                    if (perms.isEmpty()) {
+                        StepPrefs.setEnabled(ctx, true); stepsOn = true; startSteps(ctx)
+                    } else permLauncher.launch(perms.toTypedArray())
+                } else {
+                    StepPrefs.setEnabled(ctx, false)
+                    stepsOn = false
+                    stopSteps(ctx)
+                }
+            })
+        }
+        OutlinedButton(onClick = { stepFilesLauncher.launch(arrayOf("text/*", "*/*")) }) {
+            Text("Import step files (steplog CSV)")
         }
 
         HorizontalDivider(Modifier.padding(vertical = 8.dp))

@@ -30,6 +30,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -43,6 +44,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.sutrika.Day
+import app.sutrika.steps.LEVELS
+import app.sutrika.steps.StepPrefs
+import app.sutrika.steps.StepsInfo
+import app.sutrika.steps.WEEK_GOAL
 import app.sutrika.ImportPlan
 import app.sutrika.earnedBoost
 import app.sutrika.recentFoods
@@ -80,6 +85,8 @@ fun TodayScreen(vm: MainViewModel) {
     var adding by remember { mutableStateOf(false) }
     var pasting by remember { mutableStateOf(false) }
     var importPlan by remember { mutableStateOf<ImportPlan?>(null) }
+    val tick by vm.tick.collectAsState()
+    val steps = remember(date, tick, journal) { vm.stepsInfo(date) }
     var editingStats by remember { mutableStateOf(false) }
 
     Box(Modifier.fillMaxSize()) {
@@ -106,6 +113,15 @@ fun TodayScreen(vm: MainViewModel) {
                 }
             }
             item { SummaryCard(plan, day) }
+            item {
+                StepsCard(
+                    info = steps,
+                    isToday = date == today,
+                    stepsOn = StepPrefs.enabled(ctx),
+                    walkLogged = day.exercise.walkKm != null,
+                    onLogWalk = { km -> vm.updateDay(date) { it.copy(exercise = it.exercise.copy(walkKm = km)) } },
+                )
+            }
             item {
                 StatsCard(
                     day = day,
@@ -338,6 +354,50 @@ private fun PeriodCard(period: String, items: List<Item>, onClick: (Item) -> Uni
                             color = if (item.kcal == null) MaterialTheme.colorScheme.tertiary else Color.Unspecified)
                         item.proteinG?.let { Text("${it.fmt()} g protein", style = MaterialTheme.typography.bodySmall, color = muted) }
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StepsCard(
+    info: StepsInfo,
+    isToday: Boolean,
+    stepsOn: Boolean,
+    walkLogged: Boolean,
+    onLogWalk: (Double) -> Unit,
+) {
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    if (!info.hasData) {
+        if (isToday && !stepsOn) {
+            Text(
+                "Step counting is off. Turn it on in Settings to detect walks automatically.",
+                style = MaterialTheme.typography.bodySmall, color = muted,
+                modifier = Modifier.padding(horizontal = 8.dp),
+            )
+        }
+        return
+    }
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text(info.day.steps.grouped(), style = MaterialTheme.typography.titleLarge)
+                Text("  steps", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(bottom = 2.dp))
+            }
+            Text(
+                if (info.walked) "Walk counted: ${info.day.bestSteadyMin} min steady"
+                else "Longest steady stretch: ${info.day.bestSteadyMin} of ${info.levelMin} min",
+                color = if (info.walked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Text(
+                "Week: ${info.weekDays}/$WEEK_GOAL walk days · level ${info.levelIndex + 1} of ${LEVELS.size} (${info.levelMin} min)",
+                style = MaterialTheme.typography.bodySmall, color = muted,
+            )
+            if (info.walked && !walkLogged && info.walkKm > 0) {
+                TextButton(onClick = { onLogWalk(info.walkKm) }, contentPadding = PaddingValues(0.dp)) {
+                    Text("Log ${info.walkKm.fmt()} km walk")
                 }
             }
         }

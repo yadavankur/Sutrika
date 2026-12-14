@@ -1,0 +1,211 @@
+package app.sutrika.steps
+
+import android.Manifest
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
+import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.os.SystemClock
+import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
+import app.sutrika.MainActivity
+import app.sutrika.R
+import app.sutrika.grouped
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+
+object StepPrefs {
+    private fun p(ctx: Context) = ctx.getSharedPreferences("sutrika", Context.MODE_PRIVATE)
+    fun enabled(ctx: Context) = p(ctx).getBoolean("steps_on", false)
+    fun setEnabled(ctx: Context, on: Boolean) = p(ctx).edit().putBoolean("steps_on", on).apply()
+    fun lastCounter(ctx: Context) = p(ctx).getFloat("last_counter", -1f)
+    fun lastBoot(ctx: Context) = p(ctx).getLong("last_boot", 0L)
+    fun saveCounter(ctx: Context, c: Float, boot: Long) =
+        p(ctx).edit().putFloat("last_counter", c).putLong("last_boot", boot).apply()
+    fun notified(ctx: Context) = p(ctx).getString("walk_notified", "")
+    fun setNotified(ctx: Context, d: String) = p(ctx).edit().putString("walk_notified", d).apply()
+}
+
+fun hasStepPermission(ctx: Context): Boolean =
+    Build.VERSION.SDK_INT < Build.VERSION_CODES.Q ||
+        ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACTIVITY_RECOGNITION) == PackageManager.PERMISSION_GRANTED
+
+fun startSteps(ctx: Context) {
+    if (!StepPrefs.enabled(ctx) || !hasStepPermission(ctx)) return
+    runCatching { ContextCompat.startForegroundService(ctx, Intent(ctx, StepService::class.java)) }
+}
+
+fun stopSteps(ctx: Context) {
+    ctx.stopService(Intent(ctx, StepService::class.java))
+}
+
+class BootReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action == Intent.ACTION_BOOT_COMPLETED) startSteps(context)
+    }
+}
+
+class StepService : Service(), SensorEventListener {
+
+    private val handler = Handler(Looper.getMainLooper())
+    private var day: LocalDate = LocalDate.now()
+    private var minutes = IntArray(1440)
+    private var dirty = false
+    private var last = -1f
+    private var boot = 0L
+
+    private val tick = object : Runnable {
+        override fun run() {
+            flush()
+            refresh()
+            handler.postDelayed(this, 60_000)
+        }
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        channels()
+        val type = if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_HEALTH else 0
+        val started = runCatching {
+            ServiceCompat.startForeground(this, ONGOING_ID, ongoing("Counting steps"), type)
+        }.isSuccess
+        if (!started || !hasStepPermission(this)) { stopSelf(); return }
+        val sm = getSystemService(SENSOR_SERVICE) as SensorManager
+        val sensor = sm.getDefaultSensor(Sensor.TYPE_STEP_COUNTER, true) ?: sm.getDefaultSensor(Sensor.TYPE_STEP_COUNTER)
+        if (sensor == null) { stopSelf(); return }
+        day = LocalDate.now()
+        minutes = StepStore.read(this, day)
+        boot = System.currentTimeMillis() - SystemClock.elapsedRealtime()
+        val savedBoot = StepPrefs.lastBoot(this)
+        last = if (kotlin.math.abs(savedBoot - boot) < 120_000) StepPrefs.lastCounter(this) else 0f
+        sm.registerListener(this, sensor, SensorManager.SENSOR_DELAY_NORMAL, 60_000_000)
+        handler.post(tick)
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
+
+    override fun onDestroy() {
+        handler.removeCallbacks(tick)
+        (getSystemService(SENSOR_SERVICE) as SensorManager).unregisterListener(this)
+        flush()
+        super.onDestroy()
+    }
+
+    override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+
+    override fun onSensorChanged(e: SensorEvent) {
+        val c = e.values[0]
+        val now = System.currentTimeMillis()
+        var wall = now - (SystemClock.elapsedRealtimeNanos() - e.timestamp) / 1_000_000
+        if (wall > now || now - wall > 86_400_000) wall = now
+        val delta = when {
+            last < 0f -> 0f
+            c < last -> c
+            else -> c - last
+        }
+        last = c
+        if (delta <= 0f) return
+        val t = Instant.ofEpochMilli(wall).atZone(ZoneId.systemDefault())
+        val d = t.toLocalDate()
+        val m = t.hour * 60 + t.minute
+        if (d != day) {
+            if (d.isAfter(day)) {
+                flush()
+                day = d
+                minutes = StepStore.read(this, day)
+            } else {
+                val a = StepStore.read(this, d)
+                a[m] += delta.toInt()
+                StepStore.write(this, d, a)
+                return
+            }
+        }
+        minutes[m] += delta.toInt()
+        dirty = true
+    }
+
+    private fun flush() {
+        if (dirty) {
+            StepStore.write(this, day, minutes)
+            dirty = false
+        }
+        if (last >= 0f) StepPrefs.saveCounter(this, last, boot)
+    }
+
+    private fun refresh() {
+        val today = LocalDate.now()
+        if (today != day) {
+            flush()
+            day = today
+            minutes = StepStore.read(this, day)
+        }
+        val info = stepsInfo(this, today)
+        val text = "${info.day.steps.grouped()} steps · " +
+            if (info.walked) "walk counted (${info.weekDays}/$WEEK_GOAL this week)"
+            else "best steady stretch ${info.day.bestSteadyMin}/${info.levelMin} min"
+        nm().notify(ONGOING_ID, ongoing(text))
+        if (info.walked && StepPrefs.notified(this) != today.toString()) {
+            StepPrefs.setNotified(this, today.toString())
+            val n = NotificationCompat.Builder(this, WALK_CHANNEL)
+                .setSmallIcon(R.drawable.ic_launcher_foreground)
+                .setContentTitle("Walk counted")
+                .setContentText("${info.day.bestSteadyMin} min steady · ${info.weekDays}/$WEEK_GOAL this week")
+                .setContentIntent(open())
+                .setAutoCancel(true)
+                .build()
+            nm().notify(WALK_ID, n)
+        }
+    }
+
+    private fun nm() = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+
+    private fun open(): PendingIntent = PendingIntent.getActivity(
+        this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE,
+    )
+
+    private fun ongoing(text: String): Notification =
+        NotificationCompat.Builder(this, ONGOING_CHANNEL)
+            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setContentTitle("Sutrika")
+            .setContentText(text)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setSilent(true)
+            .setContentIntent(open())
+            .build()
+
+    private fun channels() {
+        if (Build.VERSION.SDK_INT < 26) return
+        nm().createNotificationChannel(
+            NotificationChannel(ONGOING_CHANNEL, "Step counter", NotificationManager.IMPORTANCE_MIN),
+        )
+        nm().createNotificationChannel(
+            NotificationChannel(WALK_CHANNEL, "Walks", NotificationManager.IMPORTANCE_DEFAULT),
+        )
+    }
+
+    companion object {
+        const val ONGOING_CHANNEL = "steps"
+        const val WALK_CHANNEL = "walks"
+        const val ONGOING_ID = 1
+        const val WALK_ID = 2
+    }
+}

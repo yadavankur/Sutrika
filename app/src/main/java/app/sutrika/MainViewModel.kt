@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import app.sutrika.steps.StepsInfo
 import java.io.File
 import java.time.LocalDate
 
@@ -23,6 +24,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val journal: StateFlow<Journal> = _journal.asStateFlow()
 
     val selected = MutableStateFlow(LocalDate.now())
+
+    val tick = MutableStateFlow(0)
+
+    init {
+        viewModelScope.launch {
+            while (true) {
+                kotlinx.coroutines.delay(60_000)
+                tick.value++
+            }
+        }
+    }
+
+    fun stepsInfo(date: LocalDate): StepsInfo = app.sutrika.steps.stepsInfo(getApplication<Application>(), date)
 
     private fun update(f: (Journal) -> Journal) {
         val next = f(_journal.value)
