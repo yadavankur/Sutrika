@@ -36,6 +36,21 @@ data class Plan(
     @SerialName("bed_weekday") val bedWeekday: String = "22:30",
     @SerialName("bed_weekend") val bedWeekend: String = "23:30",
     val strength: String = "",
+    @SerialName("bed_changes") val bedChanges: List<BedChange> = emptyList(),
+)
+
+@Serializable
+data class BedChange(
+    val from: String,
+    @SerialName("bed_weekday") val bedWeekday: String,
+    @SerialName("bed_weekend") val bedWeekend: String,
+)
+
+@Serializable
+data class Trip(
+    val id: String = UUID.randomUUID().toString(),
+    val from: String,
+    val to: String,
 )
 
 @Serializable
@@ -79,6 +94,8 @@ data class Night(
     val coverage: Double? = null,
     @SerialName("in_bed_at") val inBedAt: String? = null,
     @SerialName("wake_at") val wakeAt: String? = null,
+    val away: Boolean? = null,
+    val gaps: List<String>? = null,
 )
 
 @Serializable
@@ -98,7 +115,12 @@ data class Journal(
     val schema: String = "sutrika.log/1",
     val plan: Plan = Plan(),
     val days: List<Day> = emptyList(),
+    val trips: List<Trip> = emptyList(),
 )
+
+fun Journal.awayOn(d: LocalDate): Boolean = trips.any { t ->
+    runCatching { !d.isBefore(LocalDate.parse(t.from)) && !d.isAfter(LocalDate.parse(t.to)) }.getOrDefault(false)
+}
 
 
 val PERIODS = listOf("morning", "brunch", "midday", "afternoon", "evening", "late_evening", "late_night")

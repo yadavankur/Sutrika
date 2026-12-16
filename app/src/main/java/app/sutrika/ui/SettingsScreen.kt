@@ -58,7 +58,7 @@ const val GEMINI_PROMPT = """Estimate the food in this photo. Reply with JSON on
 "unit" is g, ml or count. "period" is one of morning, brunch, midday, afternoon, evening, late_night. Judge portion sizes from the plate and cutlery."""
 
 @Composable
-fun SettingsScreen(vm: MainViewModel, section: String) {
+fun SettingsScreen(vm: MainViewModel, section: String, go: (String) -> Unit = {}) {
     val journal by vm.journal.collectAsState()
     val plan = journal.plan
     val ctx = LocalContext.current
@@ -77,8 +77,9 @@ fun SettingsScreen(vm: MainViewModel, section: String) {
     var strength by remember(plan) { mutableStateOf(plan.strength) }
     var eatBack by remember(plan) { mutableStateOf(plan.eatBackPct.toString()) }
     var sleepH by remember(plan) { mutableStateOf(plan.sleepHours.fmt()) }
-    var bedWd by remember(plan) { mutableStateOf(plan.bedWeekday) }
-    var bedWe by remember(plan) { mutableStateOf(plan.bedWeekend) }
+    val tonight = app.sutrika.steps.Nights.key(java.time.LocalDateTime.now())
+    var bedWd by remember(plan) { mutableStateOf(app.sutrika.Rules.bedOn(plan, tonight, false)) }
+    var bedWe by remember(plan) { mutableStateOf(app.sutrika.Rules.bedOn(plan, tonight, true)) }
     var importPlan by remember { mutableStateOf<ImportPlan?>(null) }
     var stepsOn by remember { mutableStateOf(StepPrefs.enabled(ctx)) }
     var folderLabel by remember { mutableStateOf(Bridge.folderLabel(ctx)) }
@@ -174,6 +175,12 @@ fun SettingsScreen(vm: MainViewModel, section: String) {
             OutlinedTextField(bedWd, { bedWd = it }, label = { Text("Bedtime Sun–Thu") }, singleLine = true, modifier = Modifier.weight(1f))
             OutlinedTextField(bedWe, { bedWe = it }, label = { Text("Bedtime Fri–Sat") }, singleLine = true, modifier = Modifier.weight(1f))
         }
+        val upcoming = app.sutrika.Rules.upcoming(plan)
+        Text(
+            (if (upcoming != null) "From ${upcoming.from}: Sun–Thu ${upcoming.bedWeekday}, Fri–Sat ${upcoming.bedWeekend}. " else "") +
+                "Earlier bedtimes apply tonight. Later ones only ${app.sutrika.Rules.WINDOW}, from tomorrow.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         OutlinedTextField(strength, { strength = it }, label = { Text("Strength routine") },
             modifier = Modifier.fillMaxWidth())
 
@@ -200,11 +207,9 @@ fun SettingsScreen(vm: MainViewModel, section: String) {
                         strength = strength.trim(),
                         eatBackPct = eatBack.toIntOrNull()?.coerceIn(0, 100) ?: plan.eatBackPct,
                         sleepHours = sleepH.toNum() ?: plan.sleepHours,
-                        bedWeekday = bedWd.trim(),
-                        bedWeekend = bedWe.trim(),
                     )
                 )
-                toast("Plan saved")
+                toast(vm.setBedtimes(bedWd.trim(), bedWe.trim()))
                 }
             }) { Text("Save plan") }
             OutlinedButton(onClick = {
@@ -300,6 +305,10 @@ fun SettingsScreen(vm: MainViewModel, section: String) {
                 }) { Text("Sync now") }
             }
         }
+
+        if (section == "setup") SetupSection(vm, journal, go)
+        if (section == "travel") TravelSection(vm, journal, ::toast)
+        if (section == "saved") SavedSection(vm)
 
         if (section == "gemini") {
         Text(

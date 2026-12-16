@@ -165,6 +165,7 @@ fun TodayScreen(vm: MainViewModel, onAdd: (String?) -> Unit, onQuests: () -> Uni
                 }
             }
         }
+        if (date == today) item { MorningReport(vm, journal) }
         item { MiniQuests(g, plan, date == today, journal.day(date.minusDays(1)).night, onQuests) }
         item {
             Panel {
@@ -273,7 +274,7 @@ private fun RingStat(label: String, f: Float, color: Color, sub: String, modifie
 
 @Composable
 private fun MiniQuests(g: DayGoals, plan: Plan, isToday: Boolean, lastNight: app.sutrika.Night?, onQuests: () -> Unit) {
-    val nightLine = lastNight?.let { n ->
+    val nightLine = lastNight?.takeIf { it.away != true }?.let { n ->
         Triple("Phone down last night", n.phoneDown == true,
             when (n.phoneDown) { null -> "couldn't check"; false -> "on ${n.minutesOn ?: 0} min after bedtime"; else -> "done" })
     }
@@ -301,5 +302,36 @@ private fun MiniQuests(g: DayGoals, plan: Plan, isToday: Boolean, lastNight: app
             }
         }
         Text("XP, streaks and chests arrive with the game update", fontSize = 12.sp, color = Sk.Muted)
+    }
+}
+
+
+@Composable
+private fun MorningReport(vm: MainViewModel, journal: app.sutrika.Journal) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val saved by vm.saved.collectAsState()
+    val now = java.time.LocalDateTime.now()
+    val today = now.toLocalDate()
+    val night = journal.day(today.minusDays(1)).night
+    val upcoming = app.sutrika.Rules.upcoming(journal.plan)
+    val trip = journal.trips.firstOrNull { t ->
+        runCatching { !java.time.LocalDate.parse(t.to).isBefore(today) }.getOrDefault(false)
+    }
+    val lines = listOfNotNull(
+        if (now.hour < 12) app.sutrika.steps.nightLine(night) else null,
+        upcoming?.let { "Bedtime from ${it.from}: Sun–Thu ${it.bedWeekday}, Fri–Sat ${it.bedWeekend}" },
+        trip?.let { "Travel pause ${it.from} to ${it.to}" },
+    )
+    if (lines.isEmpty() && saved.isEmpty()) return
+    Panel {
+        PanelTitle(if (now.hour < 12) "Morning report" else "Notes", if (saved.isEmpty()) "" else "${saved.size} saved")
+        lines.forEach { Text(it, fontSize = 14.sp) }
+        saved.reversed().take(5).forEach { s ->
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                Text(s.text, fontSize = 13.sp, color = Sk.Protein, maxLines = 2,
+                    modifier = Modifier.weight(1f).clickable { app.sutrika.SavedLinks.open(ctx, s) })
+                TextButton(onClick = { vm.removeSaved(s.id) }) { Text("Done") }
+            }
+        }
     }
 }

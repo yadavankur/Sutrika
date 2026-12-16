@@ -49,7 +49,10 @@ private val MONTH = DateTimeFormatter.ofPattern("MMMM yyyy")
 private val SHADES = listOf(Color(0xFF222631), Color(0xFF3D3320), Color(0xFF6B5326), Color(0xFFA47A2E), Color(0xFFD69E3C), Color(0xFFF5B748))
 
 private val SECTIONS = listOf(
-    Triple("plan", "Plan and targets", "Calories, protein, sleep, plan length, eat-back %"),
+    Triple("setup", "Setup checklist", "What's on, what still needs a tap"),
+    Triple("plan", "Plan and targets", "Calories, protein, sleep, bedtimes, plan length"),
+    Triple("travel", "Travel pause", "Nights away, set a day ahead"),
+    Triple("saved", "Saved for tomorrow", "Links you parked at night"),
     Triple("steps", "Watch and steps", "Health Connect, phone step counter, step files"),
     Triple("bridge", "Termux bridge", "Share today with the nag daemon, get night results"),
     Triple("gemini", "Gemini prompt", "Copy the plate-photo prompt"),
@@ -68,7 +71,7 @@ fun MeScreen(vm: MainViewModel, onOpenDay: (LocalDate) -> Unit) {
                 IconButton(onClick = { section = null }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Sk.Text) }
                 Text(SECTIONS.first { it.first == current }.second, fontSize = 20.sp, fontWeight = FontWeight.Bold)
             }
-            SettingsScreen(vm, current)
+            SettingsScreen(vm, current) { section = it }
         }
         return
     }

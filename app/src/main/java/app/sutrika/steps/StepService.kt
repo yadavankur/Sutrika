@@ -26,6 +26,7 @@ import androidx.core.content.ContextCompat
 import app.sutrika.MainActivity
 import app.sutrika.R
 import app.sutrika.grouped
+import app.sutrika.awayOn
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -40,6 +41,29 @@ object StepPrefs {
         p(ctx).edit().putFloat("last_counter", c).putLong("last_boot", boot).apply()
     fun notified(ctx: Context) = p(ctx).getString("walk_notified", "")
     fun setNotified(ctx: Context, d: String) = p(ctx).edit().putString("walk_notified", d).apply()
+    fun reported(ctx: Context) = p(ctx).getString("report_day", "")
+    fun setReported(ctx: Context, d: String) = p(ctx).edit().putString("report_day", d).apply()
+}
+
+fun nightLine(n: app.sutrika.Night?): String? = when {
+    n == null -> null
+    n.away == true -> "Travel pause"
+    n.phoneDown == true -> "Phone down by ${n.phoneDownAt}"
+    n.phoneDown == false -> "Phone on until ${n.phoneDownAt}, ${n.minutesOn ?: 0} min after bedtime"
+    !n.gaps.isNullOrEmpty() -> "Couldn't check: tracking off ${n.gaps.joinToString(", ")}"
+    else -> "Couldn't check last night"
+}
+
+fun morningLine(ctx: Context, today: LocalDate): String? {
+    val j = app.sutrika.Store(java.io.File(ctx.filesDir, "sutrika.json")).load()
+    val d = today.minusDays(1)
+    val night = Nights.result(ctx, j.plan, d, j.awayOn(d))
+    val saved = app.sutrika.SavedLinks.list(ctx).size
+    val parts = listOfNotNull(
+        nightLine(night),
+        if (saved > 0) "$saved saved for today" else null,
+    )
+    return if (parts.isEmpty()) null else parts.joinToString(" · ")
 }
 
 fun hasStepPermission(ctx: Context): Boolean =
@@ -87,7 +111,7 @@ class StepService : Service(), SensorEventListener {
 
     private val tick = object : Runnable {
         override fun run() {
-            if (inUse()) Nights.record(applicationContext, 'T')
+            if (inUse()) Nights.record(applicationContext, 'T') else Nights.alive(applicationContext)
             flush()
             refresh()
             handler.postDelayed(this, 60_000)
@@ -122,6 +146,7 @@ class StepService : Service(), SensorEventListener {
             addAction(Intent.ACTION_SCREEN_OFF)
         }
         ContextCompat.registerReceiver(this, screen, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        Nights.serviceStarted(applicationContext)
         Nights.record(applicationContext, if (inUse()) 'T' else 'O')
         handler.post(tick)
     }
@@ -190,6 +215,7 @@ class StepService : Service(), SensorEventListener {
             else "best steady stretch ${info.day.bestSteadyMin}/${info.levelMin} min"
         nm().notify(ONGOING_ID, ongoing(text))
         Thread { app.sutrika.bridge.Bridge.sync(applicationContext) }.start()
+        morning(today)
         if (info.walked && StepPrefs.notified(this) != today.toString()) {
             StepPrefs.setNotified(this, today.toString())
             val n = NotificationCompat.Builder(this, WALK_CHANNEL)
@@ -204,6 +230,22 @@ class StepService : Service(), SensorEventListener {
     }
 
     private fun nm() = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+
+    private fun morning(today: LocalDate) {
+        val hour = java.time.LocalTime.now().hour
+        if (hour < 7 || hour >= 12 || StepPrefs.reported(this) == today.toString()) return
+        val line = runCatching { morningLine(this, today) }.getOrNull() ?: return
+        StepPrefs.setReported(this, today.toString())
+        val n = NotificationCompat.Builder(this, REPORT_CHANNEL)
+            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setContentTitle("Morning report")
+            .setContentText(line)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(line))
+            .setContentIntent(open())
+            .setAutoCancel(true)
+            .build()
+        nm().notify(REPORT_ID, n)
+    }
 
     private fun open(): PendingIntent = PendingIntent.getActivity(
         this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE,
@@ -228,11 +270,16 @@ class StepService : Service(), SensorEventListener {
         nm().createNotificationChannel(
             NotificationChannel(WALK_CHANNEL, "Walks", NotificationManager.IMPORTANCE_DEFAULT),
         )
+        nm().createNotificationChannel(
+            NotificationChannel(REPORT_CHANNEL, "Morning report", NotificationManager.IMPORTANCE_LOW),
+        )
     }
 
     companion object {
         const val ONGOING_CHANNEL = "steps"
         const val WALK_CHANNEL = "walks"
+        const val REPORT_CHANNEL = "report"
+        const val REPORT_ID = 3
         const val ONGOING_ID = 1
         const val WALK_ID = 2
     }

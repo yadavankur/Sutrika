@@ -30,10 +30,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     val tick = MutableStateFlow(0)
 
+    val saved = MutableStateFlow<List<SavedLink>>(emptyList())
+
     init {
         viewModelScope.launch {
             while (true) {
                 pullNights()
+                refreshSaved()
                 kotlinx.coroutines.delay(60_000)
                 tick.value++
             }
@@ -91,11 +94,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch(Dispatchers.IO) {
             val ctx = getApplication<Application>()
             val plan = _journal.value.plan
-            val found = app.sutrika.steps.Nights.pending(ctx).mapNotNull { d ->
-                app.sutrika.steps.Nights.result(ctx, plan, d)?.let { d to it }
-            }
+            val j = _journal.value
+            val found = app.sutrika.steps.Nights.pending(ctx)
+                .filter { j.day(it).night == null }
+                .mapNotNull { d -> app.sutrika.steps.Nights.result(ctx, plan, d, j.awayOn(d))?.let { d to it } }
             kotlinx.coroutines.withContext(Dispatchers.Main) {
-                found.forEach { (d, n) -> if (_journal.value.day(d).night != n) updateDay(d) { it.copy(night = n) } }
+                found.forEach { (d, n) -> if (_journal.value.day(d).night == null) updateDay(d) { it.copy(night = n) } }
             }
         }
     }
@@ -114,6 +118,34 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun deleteItem(date: LocalDate, id: String) = updateDay(date) { d -> d.copy(items = d.items.filter { it.id != id }) }
 
     fun setPlan(plan: Plan) = update { it.copy(plan = plan) }
+
+    fun setBedtimes(wd: String, we: String): String {
+        val r = Rules.setBedtimes(_journal.value.plan, wd, we)
+        update { it.copy(plan = r.plan) }
+        return r.message
+    }
+
+    fun addTrip(from: String, to: String): String? {
+        val f = runCatching { LocalDate.parse(from.trim()) }.getOrNull()
+        val t = runCatching { LocalDate.parse(to.trim()) }.getOrNull()
+        Rules.tripError(_journal.value, f, t)?.let { return it }
+        update { it.copy(trips = (it.trips + Trip(from = f.toString(), to = t.toString())).sortedBy { x -> x.from }) }
+        return null
+    }
+
+    fun endTrip(id: String) = update { Rules.endTrip(it, id) }
+
+
+    fun refreshSaved() {
+        viewModelScope.launch(Dispatchers.IO) { saved.value = SavedLinks.list(getApplication<Application>()) }
+    }
+
+    fun removeSaved(id: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            SavedLinks.remove(getApplication<Application>(), id)
+            saved.value = SavedLinks.list(getApplication<Application>())
+        }
+    }
 
     fun goals(dates: List<LocalDate>): List<DayGoals> =
         goalsFor(getApplication<Application>(), _journal.value, dates, watch.value)
