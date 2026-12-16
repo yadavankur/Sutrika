@@ -309,6 +309,7 @@ fun SettingsScreen(vm: MainViewModel, section: String, go: (String) -> Unit = {}
         if (section == "setup") SetupSection(vm, journal, go)
         if (section == "travel") TravelSection(vm, journal, ::toast)
         if (section == "saved") SavedSection(vm)
+        if (section == "family") FamilySection(::toast)
 
         if (section == "gemini") {
         Text(

@@ -98,4 +98,35 @@ object Rules {
         }
         return j.copy(trips = trips)
     }
+
+    const val PASS_MAX = 2.0
+    const val PASS_WEEKLY = 0.5
+
+    fun passBalance(j: Journal, epoch: LocalDate, today: LocalDate = LocalDate.now()): Double {
+        var bal = PASS_MAX
+        val used = j.passes.filter { it.family == null }.groupBy { it.date }
+        var d = epoch
+        while (!d.isAfter(today)) {
+            if (d != epoch && d.dayOfWeek == DayOfWeek.MONDAY) bal = minOf(PASS_MAX, bal + PASS_WEEKLY)
+            bal -= (used[d.toString()]?.size ?: 0)
+            d = d.plusDays(1)
+        }
+        return bal
+    }
+
+    fun bedtimeTonight(plan: Plan, now: LocalDateTime = LocalDateTime.now()): LocalDateTime {
+        val tonight = Nights.key(now)
+        return tonight.atTime(Nights.bedtime(plan, tonight))
+    }
+
+    fun passError(j: Journal, reason: String, now: LocalDateTime = LocalDateTime.now()): String? {
+        val tonight = Nights.key(now)
+        return when {
+            j.passOn(tonight) != null -> "Tonight already has a late pass"
+            j.awayOn(tonight) -> "Tonight is a travel pause"
+            !now.isBefore(bedtimeTonight(j.plan, now)) -> "Late passes have to be taken before bedtime"
+            reason.trim().length < 10 -> "Write a reason (a few words)"
+            else -> null
+        }
+    }
 }

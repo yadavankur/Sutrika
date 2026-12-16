@@ -116,7 +116,19 @@ data class Journal(
     val plan: Plan = Plan(),
     val days: List<Day> = emptyList(),
     val trips: List<Trip> = emptyList(),
+    val passes: List<LatePass> = emptyList(),
 )
+
+@Serializable
+data class LatePass(
+    val date: String,
+    val reason: String,
+    val minutes: Int = 60,
+    val family: String? = null,
+    val at: String = java.time.LocalDateTime.now().withNano(0).toString(),
+)
+
+fun Journal.passOn(d: LocalDate): LatePass? = passes.lastOrNull { it.date == d.toString() }
 
 fun Journal.awayOn(d: LocalDate): Boolean = trips.any { t ->
     runCatching { !d.isBefore(LocalDate.parse(t.from)) && !d.isAfter(LocalDate.parse(t.to)) }.getOrDefault(false)

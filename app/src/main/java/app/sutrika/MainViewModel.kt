@@ -97,7 +97,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val j = _journal.value
             val found = app.sutrika.steps.Nights.pending(ctx)
                 .filter { j.day(it).night == null }
-                .mapNotNull { d -> app.sutrika.steps.Nights.result(ctx, plan, d, j.awayOn(d))?.let { d to it } }
+                .mapNotNull { d -> app.sutrika.steps.Nights.result(ctx, plan, d, j.awayOn(d), j.passOn(d)?.minutes ?: 0)?.let { d to it } }
             kotlinx.coroutines.withContext(Dispatchers.Main) {
                 found.forEach { (d, n) -> if (_journal.value.day(d).night == null) updateDay(d) { it.copy(night = n) } }
             }
@@ -134,6 +134,32 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun endTrip(id: String) = update { Rules.endTrip(it, id) }
+
+    fun passEpoch(): LocalDate {
+        val p = getApplication<Application>().getSharedPreferences("sutrika", android.content.Context.MODE_PRIVATE)
+        val raw = p.getString("pass_epoch", null)
+        return runCatching { LocalDate.parse(raw) }.getOrElse {
+            val now = LocalDate.now()
+            p.edit().putString("pass_epoch", now.toString()).apply()
+            now
+        }
+    }
+
+    fun passBalance(): Double = Rules.passBalance(_journal.value, passEpoch())
+
+    fun takePass(reason: String, familyCode: String): String {
+        val j = _journal.value
+        Rules.passError(j, reason)?.let { return it }
+        val tonight = app.sutrika.steps.Nights.key(java.time.LocalDateTime.now())
+        var family: String? = null
+        if (passBalance() < 1.0) {
+            if (familyCode.isBlank()) return "No passes left this week. A family pass code unlocks one."
+            val g = Guardians.usePass(getApplication<Application>(), familyCode) ?: return "That code didn't work. Ask for the current one."
+            family = g.name
+        }
+        update { it.copy(passes = it.passes + LatePass(date = tonight.toString(), reason = reason.trim(), family = family)) }
+        return "Late pass taken: bedtime tonight is 60 min later"
+    }
 
 
     fun refreshSaved() {

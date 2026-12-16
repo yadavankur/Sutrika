@@ -53,6 +53,7 @@ private val SECTIONS = listOf(
     Triple("plan", "Plan and targets", "Calories, protein, sleep, bedtimes, plan length"),
     Triple("travel", "Travel pause", "Nights away, set a day ahead"),
     Triple("saved", "Saved for tomorrow", "Links you parked at night"),
+    Triple("family", "Family codes", "Guardians who can unlock a late pass"),
     Triple("steps", "Watch and steps", "Health Connect, phone step counter, step files"),
     Triple("bridge", "Termux bridge", "Share today with the nag daemon, get night results"),
     Triple("gemini", "Gemini prompt", "Copy the plate-photo prompt"),

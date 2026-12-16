@@ -49,6 +49,8 @@ import app.sutrika.Plan
 import app.sutrika.day
 import app.sutrika.dayLabel
 import app.sutrika.fmt
+import app.sutrika.awayOn
+import app.sutrika.passOn
 import app.sutrika.grouped
 import app.sutrika.periodLabel
 import app.sutrika.periodOrder
@@ -166,6 +168,7 @@ fun TodayScreen(vm: MainViewModel, onAdd: (String?) -> Unit, onQuests: () -> Uni
             }
         }
         if (date == today) item { MorningReport(vm, journal) }
+        if (date == today) item { TonightPanel(vm, journal) }
         item { MiniQuests(g, plan, date == today, journal.day(date.minusDays(1)).night, onQuests) }
         item {
             Panel {
@@ -317,8 +320,14 @@ private fun MorningReport(vm: MainViewModel, journal: app.sutrika.Journal) {
     val trip = journal.trips.firstOrNull { t ->
         runCatching { !java.time.LocalDate.parse(t.to).isBefore(today) }.getOrDefault(false)
     }
+    val family = remember(now.hour) { runCatching { app.sutrika.Guardians.recent(ctx) }.getOrDefault(emptyList()) }
+    val resetAt = remember(now.hour) { runCatching { app.sutrika.Guardians.load(ctx).resetAt }.getOrNull() }
+    val lastPass = journal.passOn(today.minusDays(1))
     val lines = listOfNotNull(
         if (now.hour < 12) app.sutrika.steps.nightLine(night) else null,
+        if (now.hour < 12) lastPass?.let { "Late pass last night: ${it.reason}" + (it.family?.let { f -> " (unlocked by $f)" } ?: "") } else null,
+        resetAt?.let { "Family codes reset on ${it.replace('T', ' ').take(16)}" },
+    ) + family.map { it.text } + listOfNotNull(
         upcoming?.let { "Bedtime from ${it.from}: Sun–Thu ${it.bedWeekday}, Fri–Sat ${it.bedWeekend}" },
         trip?.let { "Travel pause ${it.from} to ${it.to}" },
     )
@@ -334,4 +343,60 @@ private fun MorningReport(vm: MainViewModel, journal: app.sutrika.Journal) {
             }
         }
     }
+}
+
+@Composable
+private fun TonightPanel(vm: MainViewModel, journal: app.sutrika.Journal) {
+    val now = java.time.LocalDateTime.now()
+    val tonight = app.sutrika.steps.Nights.key(now)
+    val bed = app.sutrika.Rules.bedtimeTonight(journal.plan, now)
+    val pass = journal.passOn(tonight)
+    val away = journal.awayOn(tonight)
+    if (away || (now.hour in 7..11 && pass == null)) return
+    var asking by remember { mutableStateOf(false) }
+    val balance = vm.passBalance()
+    val hm = java.time.format.DateTimeFormatter.ofPattern("HH:mm")
+    Panel {
+        PanelTitle("Tonight", "${balance.fmt()} late pass${if (balance == 1.0) "" else "es"} left")
+        if (pass != null) {
+            Text("Bedtime ${bed.plusMinutes(pass.minutes.toLong()).format(hm)} (late pass)", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            Text(pass.reason + (pass.family?.let { " · unlocked by $it" } ?: ""), fontSize = 12.sp, color = Sk.Muted)
+        } else {
+            Text("Bedtime ${bed.format(hm)}", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            if (now.isBefore(bed)) TextButton(onClick = { asking = true }, contentPadding = PaddingValues(0.dp)) {
+                Text("Take a late pass (+60 min)", color = Sk.Food)
+            }
+        }
+    }
+    if (asking) LatePassDialog(vm, balance < 1.0) { asking = false }
+}
+
+@Composable
+private fun LatePassDialog(vm: MainViewModel, needCode: Boolean, onClose: () -> Unit) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    var reason by remember { mutableStateOf("") }
+    var code by remember { mutableStateOf("") }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text("Late pass") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Bedtime moves 60 minutes later tonight. Your reason shows in tomorrow's morning report.", fontSize = 13.sp)
+                androidx.compose.material3.OutlinedTextField(reason, { reason = it }, label = { Text("Why tonight?") })
+                if (needCode) {
+                    Text("No passes left this week. Call a family member for their current pass code.", fontSize = 13.sp, color = Sk.Food)
+                    androidx.compose.material3.OutlinedTextField(code, { code = it.filter { c -> c.isDigit() }.take(6) },
+                        label = { Text("Family pass code") }, singleLine = true)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val msg = vm.takePass(reason, code)
+                android.widget.Toast.makeText(ctx, msg, android.widget.Toast.LENGTH_LONG).show()
+                if (msg.startsWith("Late pass taken")) onClose()
+            }) { Text("Take pass") }
+        },
+        dismissButton = { TextButton(onClick = onClose) { Text("Cancel") } },
+    )
 }

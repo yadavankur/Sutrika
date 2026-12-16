@@ -170,3 +170,120 @@ fun SavedSection(vm: MainViewModel) {
         }
     }
 }
+
+private fun scanQr(ctx: Context, onResult: (String?) -> Unit) {
+    val opts = com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions.Builder()
+        .setBarcodeFormats(com.google.mlkit.vision.barcode.common.Barcode.FORMAT_QR_CODE)
+        .build()
+    com.google.mlkit.vision.codescanner.GmsBarcodeScanning.getClient(ctx, opts).startScan()
+        .addOnSuccessListener { onResult(it.rawValue) }
+        .addOnFailureListener { onResult(null) }
+        .addOnCanceledListener { onResult(null) }
+}
+
+@Composable
+fun FamilySection(toast: (String) -> Unit) {
+    val ctx = LocalContext.current
+    var state by remember { mutableStateOf(app.sutrika.Guardians.load(ctx)) }
+    fun reload() { state = app.sutrika.Guardians.load(ctx) }
+    var step by remember { mutableStateOf<String?>(null) }
+    var replacing by remember { mutableStateOf<String?>(null) }
+    var scanned by remember { mutableStateOf<app.sutrika.GuardianQr?>(null) }
+    var code1 by remember { mutableStateOf("") }
+    var code2 by remember { mutableStateOf("") }
+    val gs = state.guardians
+    val day = Rules.daytime()
+
+    Text(
+        "Family codes unlock a late pass when you've run out, and approve changes to the codes themselves. " +
+            "Each guardian keeps two entries in an authenticator app: pass and admin. Sutrika never shows their secrets.",
+        style = MaterialTheme.typography.bodyMedium,
+    )
+    if (gs.isEmpty()) Text("No guardians yet", fontSize = 13.sp, color = Sk.Muted)
+    gs.forEach { g ->
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.weight(1f)) {
+                Text(g.name, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                Text("Added ${g.added.replace('T', ' ').take(16)}", fontSize = 12.sp, color = Sk.Muted)
+            }
+            if (gs.size == app.sutrika.Guardians.MAX && step == null) TextButton(onClick = {
+                if (!day) toast("Guardian changes only ${Rules.WINDOW}") else { replacing = g.id; code1 = ""; step = "approve" }
+            }) { Text("Replace") }
+        }
+    }
+    state.resetAt?.let { r ->
+        Text("Full reset takes effect ${r.replace('T', ' ').take(16)}", color = Sk.Over, fontSize = 13.sp)
+        OutlinedButton(onClick = { app.sutrika.Guardians.cancelReset(ctx); reload() }) { Text("Cancel reset") }
+    }
+
+    when (step) {
+        null -> {
+            if (gs.size < app.sutrika.Guardians.MAX) Button(onClick = {
+                when {
+                    !day -> toast("Guardians can only be added ${Rules.WINDOW}")
+                    gs.isEmpty() -> { replacing = null; step = "scan" }
+                    else -> { replacing = null; code1 = ""; step = "approve" }
+                }
+            }) { Text(if (gs.isEmpty()) "Add first guardian" else "Add second guardian") }
+            Text("Guardian setup page (they open it on their own phone):", fontSize = 13.sp, color = Sk.Muted)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = {
+                    val i = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_TEXT, "Sutrika guardian setup: ${app.sutrika.Guardians.PAGE}")
+                    }
+                    ctx.startActivity(Intent.createChooser(i, "Send setup page"))
+                }) { Text("Send link") }
+            }
+            if (gs.isNotEmpty() && state.resetAt == null) TextButton(onClick = {
+                if (!day) toast("Reset can only be started ${Rules.WINDOW}") else { app.sutrika.Guardians.startReset(ctx); reload() }
+            }) { Text("All guardian phones lost? Start a 3-day reset", color = Sk.Muted) }
+        }
+        "approve" -> {
+            val other = gs.firstOrNull { it.id != replacing }
+            Text("${other?.name ?: "The other guardian"}: read out your current ADMIN code.", fontWeight = FontWeight.SemiBold)
+            OutlinedTextField(code1, { code1 = it.filter { c -> c.isDigit() }.take(6) }, label = { Text("Admin code") }, singleLine = true)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = {
+                    if (app.sutrika.Guardians.useAdmin(ctx, code1, except = replacing) != null) { reload(); step = "scan" }
+                    else toast("That code didn't work. Ask for the current one.")
+                }) { Text("Approve") }
+                OutlinedButton(onClick = { step = null }) { Text("Cancel") }
+            }
+        }
+        "scan" -> {
+            Text("On the guardian's phone, open the setup page, add both entries to their authenticator app, then show the QR for Sutrika.",
+                fontSize = 13.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = {
+                    scanQr(ctx) { raw ->
+                        val qr = app.sutrika.Guardians.parse(raw)
+                        if (qr == null) toast(if (raw == null) "Scan cancelled" else "That isn't a Sutrika guardian code")
+                        else { scanned = qr; code1 = ""; code2 = ""; step = "confirm" }
+                    }
+                }) { Text("Scan QR") }
+                OutlinedButton(onClick = { step = null }) { Text("Cancel") }
+            }
+        }
+        "confirm" -> {
+            val qr = scanned
+            Text("${qr?.name}: read out both codes from your authenticator app.", fontWeight = FontWeight.SemiBold)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(code1, { code1 = it.filter { c -> c.isDigit() }.take(6) }, label = { Text("Pass code") },
+                    singleLine = true, modifier = Modifier.weight(1f))
+                OutlinedTextField(code2, { code2 = it.filter { c -> c.isDigit() }.take(6) }, label = { Text("Admin code") },
+                    singleLine = true, modifier = Modifier.weight(1f))
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = {
+                    if (qr != null && app.sutrika.Guardians.confirms(qr, code1, code2)) {
+                        app.sutrika.Guardians.add(ctx, qr, replacing)
+                        reload(); scanned = null; step = null
+                        toast("${qr.name} is set up")
+                    } else toast("Codes don't match. Check both entries were added, then try again.")
+                }) { Text("Confirm") }
+                OutlinedButton(onClick = { scanned = null; step = null }) { Text("Cancel") }
+            }
+        }
+    }
+}

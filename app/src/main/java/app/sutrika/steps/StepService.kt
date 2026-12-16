@@ -27,6 +27,7 @@ import app.sutrika.MainActivity
 import app.sutrika.R
 import app.sutrika.grouped
 import app.sutrika.awayOn
+import app.sutrika.passOn
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -57,10 +58,12 @@ fun nightLine(n: app.sutrika.Night?): String? = when {
 fun morningLine(ctx: Context, today: LocalDate): String? {
     val j = app.sutrika.Store(java.io.File(ctx.filesDir, "sutrika.json")).load()
     val d = today.minusDays(1)
-    val night = Nights.result(ctx, j.plan, d, j.awayOn(d))
+    val night = Nights.result(ctx, j.plan, d, j.awayOn(d), j.passOn(d)?.minutes ?: 0)
+    val pass = j.passOn(d)
     val saved = app.sutrika.SavedLinks.list(ctx).size
     val parts = listOfNotNull(
         nightLine(night),
+        pass?.let { "Late pass: ${it.reason}" },
         if (saved > 0) "$saved saved for today" else null,
     )
     return if (parts.isEmpty()) null else parts.joinToString(" · ")

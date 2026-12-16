@@ -72,8 +72,8 @@ object Nights {
         }
     }
 
-    fun result(ctx: Context, plan: Plan, d: LocalDate, away: Boolean, now: LocalDateTime = LocalDateTime.now()): Night? {
-        val bed = d.atTime(bedtime(plan, d))
+    fun result(ctx: Context, plan: Plan, d: LocalDate, away: Boolean, extra: Int = 0, now: LocalDateTime = LocalDateTime.now()): Night? {
+        val bed = d.atTime(bedtime(plan, d)).plusMinutes(extra.toLong())
         if (away) return Night(bedtime = bed.toLocalTime().format(HM), away = true)
         val f = file(ctx, d)
         if (!f.exists()) return null
