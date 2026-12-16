@@ -62,6 +62,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         app.sutrika.steps.startSteps(this)
+        app.sutrika.admin.Owner.setup(this)
         setContent { SutrikaTheme { App() } }
     }
 }
