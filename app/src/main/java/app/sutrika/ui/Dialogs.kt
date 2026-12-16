@@ -349,7 +349,7 @@ fun HealthCheckDialog(
                         Column(Modifier.weight(1f)) {
                             Text(origin, style = MaterialTheme.typography.bodyMedium)
                             Text(
-                                "${list.sumOf { it.count }} steps · ${list.size} records · typical ${mins[mins.size / 2]} min each",
+                                "${list.sumOf { it.count }} steps · ${list.size} records · typical ${mins[mins.size / 2].let { if (it < 1) "<1" else it.toString() }} min each",
                                 style = MaterialTheme.typography.bodySmall, color = muted,
                             )
                         }

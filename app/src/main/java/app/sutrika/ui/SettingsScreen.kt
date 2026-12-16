@@ -81,10 +81,11 @@ fun SettingsScreen(vm: MainViewModel, section: String) {
     var bedWe by remember(plan) { mutableStateOf(plan.bedWeekend) }
     var importPlan by remember { mutableStateOf<ImportPlan?>(null) }
     var stepsOn by remember { mutableStateOf(StepPrefs.enabled(ctx)) }
+    var folderLabel by remember { mutableStateOf(Bridge.folderLabel(ctx)) }
     val treeLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
             runCatching { Bridge.setTree(ctx, uri) }
-                .onSuccess { vm.syncBridge(); vm.pullNights(); toast("Folder set") }
+                .onSuccess { folderLabel = Bridge.folderLabel(ctx); vm.syncBridge(); vm.pullNights(); toast("Folder set") }
                 .onFailure { toast("Couldn't use that folder: ${it.message}") }
         }
     }
@@ -270,7 +271,7 @@ fun SettingsScreen(vm: MainViewModel, section: String) {
         }
 
         if (section == "bridge") {
-            val label = Bridge.folderLabel(ctx)
+            val label = folderLabel
             Text(
                 "Pick a folder in your phone storage, for example a new folder called Sutrika. " +
                     "Sutrika keeps outbox/today.json there up to date for the nag daemon. Phone-down nights are tracked by the app itself.",
@@ -341,6 +342,11 @@ fun SettingsScreen(vm: MainViewModel, section: String) {
         )
         Text("Data stays on this phone.", style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
+        val owner = runCatching {
+            (ctx.getSystemService(android.content.Context.DEVICE_POLICY_SERVICE) as android.app.admin.DevicePolicyManager)
+                .isDeviceOwnerApp(ctx.packageName)
+        }.getOrDefault(false)
+        Text("Device owner: " + if (owner) "on" else "off", style = MaterialTheme.typography.bodyMedium)
         }
     }
 
